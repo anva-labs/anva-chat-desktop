@@ -302,7 +302,8 @@ mtpRequestId EditMessage(
 		DoneCallback &&done,
 		FailCallback &&fail,
 		std::optional<MTPInputMedia> inputMedia = std::nullopt) {
-	if (!Core::IsPeerAllowed(item->history()->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(item->history()->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("Api::EditMessage");
 		return 0;
 	}
@@ -727,7 +728,8 @@ mtpRequestId EditRichMessage(
 		SendOptions options,
 		Fn<void(mtpRequestId requestId)> done,
 		Fn<void(const QString &error, mtpRequestId requestId)> fail) {
-	if (!Core::IsPeerAllowed(item->history()->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(item->history()->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("Api::EditRichMessage");
 		return 0;
 	}

@@ -651,7 +651,7 @@ void SavedSublist::sendReadTillRequest() {
 	if (!parentChat) {
 		return;
 	}
-	if (!Core::IsPeerAllowed(parentChat->id)) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(parentChat->id)) {
 		Core::LogDevOnlyPeerBlocked("SavedSublist::sendReadTillRequest");
 		return;
 	}

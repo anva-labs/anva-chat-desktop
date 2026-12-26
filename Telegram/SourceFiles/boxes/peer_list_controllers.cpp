@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "boxes/filters/edit_filter_chats_list.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
@@ -265,7 +266,9 @@ void PeerListGlobalSearchController::searchDone(
 		for (const auto &mtpPeer : list.v) {
 			const auto peer = _session->data().peerLoaded(
 				peerFromMTP(mtpPeer));
-			if (peer) {
+			if (peer
+				&& (!Core::IsDevOnlyPeerActive()
+					|| Core::IsPeerAllowed(peer->id))) {
 				delegate()->peerListSearchAddRow(peer);
 			}
 		}

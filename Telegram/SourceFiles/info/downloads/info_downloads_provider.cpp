@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/downloads/info_downloads_provider.h"
 
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_document.h"
 #include "data/data_download_manager.h"
 #include "data/data_media_types.h"
@@ -132,6 +133,10 @@ void Provider::refreshViewer() {
 		for (const auto id : manager.loadingList()) {
 			if (!id->done) {
 				const auto item = id->object.item;
+				if (Core::IsDevOnlyPeerActive()
+					&& !Core::IsPeerAllowed(item->history()->peer->id)) {
+					continue;
+				}
 				if (!copy.remove(item) && !_downloaded.contains(item)) {
 					_downloading.emplace(item);
 					addElementNow({
@@ -189,6 +194,10 @@ void Provider::addPostponed(not_null<const Data::DownloadedId*> entry) {
 	Expects(entry->object != nullptr);
 
 	const auto item = entry->object->item;
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(item->history()->peer->id)) {
+		return;
+	}
 	trackItemSession(item);
 	const auto i = ranges::find(_addPostponed, item, &Element::item);
 	if (i != end(_addPostponed)) {

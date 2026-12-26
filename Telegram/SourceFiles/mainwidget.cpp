@@ -1451,7 +1451,7 @@ void MainWidget::showHistory(
 		PeerId peerId,
 		const SectionShow &params,
 		MsgId showAtMsgId) {
-	if (peerId && !Core::IsPeerAllowed(peerId)) {
+	if (Core::IsDevOnlyPeerActive() && peerId && !Core::IsPeerAllowed(peerId)) {
 		Core::LogDevOnlyPeerBlocked("MainWidget::showHistory");
 		return;
 	}
@@ -1464,7 +1464,7 @@ void MainWidget::showHistory(
 		if (peer->migrateTo()) {
 			peer = peer->migrateTo();
 			peerId = peer->id;
-			if (!Core::IsPeerAllowed(peerId)) {
+			if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peerId)) {
 				Core::LogDevOnlyPeerBlocked("MainWidget::showHistory");
 				return;
 			}

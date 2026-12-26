@@ -445,6 +445,10 @@ void ApiWrap::checkFilterInvite(
 }
 
 void ApiWrap::savePinnedOrder(Data::Folder *folder) {
+	if (Core::IsDevOnlyPeerActive()) {
+		Core::LogDevOnlyPeerBlocked("ApiWrap::savePinnedOrder");
+		return;
+	}
 	const auto &order = _session->data().pinnedChatsOrder(folder);
 	const auto input = [](Dialogs::Key key) {
 		if (const auto history = key.history()) {
@@ -1492,7 +1496,8 @@ void ApiWrap::markContentsRead(
 		QVector<MTPint>>();
 	markedIds.reserve(items.size());
 	for (const auto &item : items) {
-		if (!Core::IsPeerAllowed(item->history()->peer->id)) {
+		if (Core::IsDevOnlyPeerActive()
+			&& !Core::IsPeerAllowed(item->history()->peer->id)) {
 			Core::LogDevOnlyPeerBlocked("ApiWrap::markContentsRead");
 			continue;
 		}
@@ -1521,7 +1526,8 @@ void ApiWrap::markContentsRead(
 }
 
 void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
-	if (!Core::IsPeerAllowed(item->history()->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(item->history()->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::markContentsRead");
 		return;
 	}
@@ -3906,7 +3912,8 @@ mtpRequestId ApiWrap::requestGlobalMedia(
 }
 
 void ApiWrap::sendAction(const SendAction &action) {
-	if (!Core::IsPeerAllowed(action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendAction");
 		return;
 	}
@@ -3972,9 +3979,17 @@ FullMsgId ApiWrap::forwardMessages(
 		Fn<void(const MessageIdsList&)> sentCallback) {
 	Expects(!draft.items.empty());
 
-	if (!Core::IsPeerAllowed(action.history->peer->id)) {
-		Core::LogDevOnlyPeerBlocked("ApiWrap::forwardMessages");
-		return {};
+	if (Core::IsDevOnlyPeerActive()) {
+		if (!Core::IsPeerAllowed(action.history->peer->id)) {
+			Core::LogDevOnlyPeerBlocked("ApiWrap::forwardMessages");
+			return {};
+		}
+		for (const auto &item : draft.items) {
+			if (!Core::IsPeerAllowed(item->history()->peer->id)) {
+				Core::LogDevOnlyPeerBlocked("ApiWrap::forwardMessages_source");
+				return {};
+			}
+		}
 	}
 	auto &histories = _session->data().histories();
 
@@ -4293,7 +4308,8 @@ void ApiWrap::sendSharedContact(
 		UserId userId,
 		const SendAction &action,
 		Fn<void(bool)> done) {
-	if (!Core::IsPeerAllowed(action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendSharedContact");
 		if (done) {
 			done(false);
@@ -4359,7 +4375,8 @@ void ApiWrap::sendVoiceMessage(
 		bool video,
 		std::shared_ptr<Media::Encode::VideoSource> videoSource,
 		const SendAction &action) {
-	if (!Core::IsPeerAllowed(action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendVoiceMessage");
 		return;
 	}
@@ -4383,7 +4400,8 @@ void ApiWrap::editMedia(
 		SendMediaType type,
 		TextWithTags &&caption,
 		const SendAction &action) {
-	if (!Core::IsPeerAllowed(action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::editMedia");
 		return;
 	}
@@ -4430,7 +4448,8 @@ void ApiWrap::sendFiles(
 		SendMediaType type,
 		std::shared_ptr<SendingAlbum> album,
 		SendAction action) {
-	if (!Core::IsPeerAllowed(action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendFiles");
 		return;
 	}
@@ -4505,7 +4524,8 @@ void ApiWrap::sendFile(
 		const QByteArray &fileContent,
 		SendMediaType type,
 		const SendAction &action) {
-	if (!Core::IsPeerAllowed(action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendFile");
 		return;
 	}
@@ -4573,7 +4593,7 @@ void ApiWrap::cancelLocalItem(not_null<HistoryItem*> item) {
 void ApiWrap::sendShortcutMessages(
 		not_null<PeerData*> peer,
 		BusinessShortcutId id) {
-	if (!Core::IsPeerAllowed(peer->id)) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendShortcutMessages");
 		return;
 	}
@@ -4596,7 +4616,8 @@ void ApiWrap::sendRichMessage(
 		SendAction action) {
 	Expects(page != nullptr);
 
-	if (!Core::IsPeerAllowed(action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendRichMessage");
 		return;
 	}
@@ -4661,7 +4682,8 @@ void ApiWrap::sendRichMessage(
 		SendAction action) {
 	Expects(item->history() == action.history);
 
-	if (!Core::IsPeerAllowed(action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendRichMessage");
 		return;
 	}
@@ -4859,7 +4881,7 @@ void ApiWrap::sendMessage(
 		std::optional<MsgId> localMessageId) {
 	const auto history = message.action.history;
 	const auto peer = history->peer;
-	if (!Core::IsPeerAllowed(peer->id)) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendMessage");
 		return;
 	}
@@ -5178,7 +5200,7 @@ void ApiWrap::sendBotStart(
 	Expects(bot->isBot());
 
 	const auto targetPeer = chat ? chat : static_cast<PeerData*>(bot.get());
-	if (!Core::IsPeerAllowed(targetPeer->id)) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(targetPeer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendBotStart");
 		return;
 	}
@@ -5226,7 +5248,8 @@ void ApiWrap::sendInlineResult(
 		SendAction action,
 		std::optional<MsgId> localMessageId,
 		Fn<void(bool)> done) {
-	if (!Core::IsPeerAllowed(action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendInlineResult");
 		if (done) {
 			done(false);
@@ -5439,7 +5462,8 @@ void ApiWrap::sendMedia(
 		const MTPInputMedia &media,
 		Api::SendOptions options,
 		Fn<void(bool)> done) {
-	if (!Core::IsPeerAllowed(item->history()->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(item->history()->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendMedia");
 		if (done) {
 			done(false);
@@ -5469,7 +5493,8 @@ void ApiWrap::sendMediaWithRandomId(
 		Api::SendOptions options,
 		uint64 randomId,
 		Fn<void(bool)> done) {
-	if (!Core::IsPeerAllowed(item->history()->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(item->history()->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendMediaWithRandomId");
 		if (done) {
 			done(false);
@@ -5576,7 +5601,8 @@ void ApiWrap::sendMultiPaidMedia(
 		Fn<void(bool)> done) {
 	Expects(album->options.price > 0);
 
-	if (!Core::IsPeerAllowed(item->history()->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(item->history()->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("ApiWrap::sendMultiPaidMedia");
 		if (done) {
 			done(false);

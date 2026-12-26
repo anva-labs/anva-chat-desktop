@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/message_field.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/shortcuts.h"
 #include "core/update_checker.h"
 #include "data/components/recent_peers.h"
@@ -2221,6 +2222,10 @@ void Widget::closeSuggestions() {
 }
 
 void Widget::openBotMainApp(not_null<UserData*> bot) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(bot->id)) {
+		Core::LogDevOnlyPeerBlocked("openBotMainApp");
+		return;
+	}
 	session().attachWebView().open({
 		.bot = bot,
 		.context = {

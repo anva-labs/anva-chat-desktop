@@ -320,7 +320,8 @@ bool System::skipSentNotification(
 System::SkipState System::skipNotification(
 		Data::ItemNotification notification) const {
 	const auto item = notification.item;
-	if (!Core::IsPeerAllowed(item->history()->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(item->history()->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("notifications_schedule");
 		return { SkipState::Skip };
 	}
@@ -1411,6 +1412,12 @@ QString Manager::accountNameSeparator() {
 void Manager::notificationActivated(
 		NotificationId id,
 		ActivateOptions &&options) {
+	if (Core::IsDevOnlyPeerActive()
+		&& id.contextId.peerId
+		&& !Core::IsPeerAllowed(id.contextId.peerId)) {
+		Core::LogDevOnlyPeerBlocked("notifications_activate");
+		return;
+	}
 	onBeforeNotificationActivated(id);
 	if (const auto session = system()->findSession(id.contextId.sessionId)) {
 		const auto history = session->data().history(
@@ -1463,7 +1470,8 @@ Window::SessionController *Manager::openNotificationMessage(
 		not_null<History*> history,
 		MsgId messageId,
 		bool openSeparated) {
-	if (!Core::IsPeerAllowed(history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("notifications_open");
 		return nullptr;
 	}
@@ -1559,7 +1567,8 @@ void Manager::notificationReplied(
 		|| Core::App().passcodeLocked()) {
 		return;
 	}
-	if (!Core::IsPeerAllowed(id.contextId.peerId)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(id.contextId.peerId)) {
 		Core::LogDevOnlyPeerBlocked("notifications_reply");
 		return;
 	}
@@ -1605,7 +1614,8 @@ void Manager::notificationActionActivated(
 		const QString &actionId) {
 	if (Core::App().passcodeLocked()) {
 		return;
-	} else if (id.contextId.peerId
+	} else if (Core::IsDevOnlyPeerActive()
+		&& id.contextId.peerId
 		&& !Core::IsPeerAllowed(id.contextId.peerId)) {
 		Core::LogDevOnlyPeerBlocked("notifications_action");
 		return;

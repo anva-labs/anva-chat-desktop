@@ -43,6 +43,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/premium_preview_box.h"
 #include "boxes/report_messages_box.h"
 #include "boxes/select_future_owner_box.h"
+#include "core/dev_only_peer_filter.h"
 #include "boxes/share_box.h"
 #include "boxes/star_gift_box.h"
 #include "boxes/story_drafts_box.h"
@@ -440,6 +441,10 @@ void TogglePinnedThread(
 		not_null<Window::SessionController*> controller,
 		not_null<Dialogs::Entry*> entry,
 		Fn<void()> onToggled) {
+	if (Core::IsDevOnlyPeerActive()) {
+		Core::LogDevOnlyPeerBlocked("TogglePinnedThread");
+		return;
+	}
 	if (!entry->folderKnown()) {
 		return;
 	}
@@ -2246,6 +2251,10 @@ void PeerMenuExportTopic(
 void PeerMenuDeleteContact(
 		not_null<Window::SessionController*> controller,
 		not_null<UserData*> user) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(user->id)) {
+		Core::LogDevOnlyPeerBlocked("PeerMenuDeleteContact");
+		return;
+	}
 	if (controller->showFrozenError()) {
 		return;
 	}
@@ -4701,6 +4710,10 @@ void TogglePinnedThread(
 	}
 
 	const auto isPinned = !history->isPinnedDialog(filterId);
+	if (Core::IsDevOnlyPeerActive()) {
+		Core::LogDevOnlyPeerBlocked("ToggleFilterPinned");
+		return;
+	}
 	if (isPinned && PinnedLimitReached(controller, history, filterId)) {
 		return;
 	}

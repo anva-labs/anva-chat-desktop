@@ -1948,7 +1948,9 @@ void Session::setupUserIsContactViewer() {
 				"userIsContactChanged() called for a not loaded user!"));
 			return;
 		}
-		if (user->isContact() && Core::IsPeerAllowed(user->id)) {
+		if (user->isContact()
+			&& (!Core::IsDevOnlyPeerActive()
+				|| Core::IsPeerAllowed(user->id))) {
 			const auto history = this->history(user->id);
 			_contactsList.addByName(history);
 			if (!history->inChatList()) {
@@ -5790,7 +5792,9 @@ void Session::removeChatListEntry(Dialogs::Key key) {
 		.existenceChanged = true
 	});
 	if (_contactsList.contains(key)
-		&& (!key.peer() || Core::IsPeerAllowed(key.peer()->id))) {
+		&& (!Core::IsDevOnlyPeerActive()
+			|| !key.peer()
+			|| Core::IsPeerAllowed(key.peer()->id))) {
 		if (!_contactsNoChatsList.contains(key)) {
 			_contactsNoChatsList.addByName(key);
 		}

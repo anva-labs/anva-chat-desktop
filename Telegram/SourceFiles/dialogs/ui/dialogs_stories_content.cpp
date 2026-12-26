@@ -83,7 +83,7 @@ Content State::next() {
 		Assert(source != nullptr);
 
 		const auto peer = source->peer;
-		if (!Core::IsPeerAllowed(peer->id)) {
+		if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
 			if (result.total > 0) {
 				--result.total;
 			}

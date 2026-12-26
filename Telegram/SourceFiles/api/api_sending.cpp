@@ -694,7 +694,8 @@ void SendExistingDocument(
 		MessageToSend &&message,
 		not_null<DocumentData*> document,
 		std::optional<MsgId> localMessageId) {
-	if (!Core::IsPeerAllowed(message.action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(message.action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("Api::SendExistingDocument");
 		return;
 	}
@@ -725,7 +726,8 @@ void SendMusicSelection(
 		MessageToSend &&message,
 		std::vector<MusicSelectionItem> items,
 		Fn<void()> done) {
-	if (!Core::IsPeerAllowed(message.action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(message.action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("Api::SendMusicSelection");
 		return;
 	}
@@ -788,7 +790,8 @@ void SendExistingPhoto(
 		MessageToSend &&message,
 		not_null<PhotoData*> photo,
 		std::optional<MsgId> localMessageId) {
-	if (!Core::IsPeerAllowed(message.action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(message.action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("Api::SendExistingPhoto");
 		return;
 	}
@@ -808,7 +811,8 @@ void SendExistingPhoto(
 }
 
 bool SendDice(MessageToSend &message) {
-	if (!Core::IsPeerAllowed(message.action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(message.action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("Api::SendDice");
 		return false;
 	}
@@ -960,7 +964,8 @@ bool SendDice(MessageToSend &message) {
 }
 
 void SendLocation(SendAction action, float64 lat, float64 lon) {
-	if (!Core::IsPeerAllowed(action.history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(action.history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("Api::SendLocation");
 		return;
 	}
@@ -1368,7 +1373,7 @@ void AddConfirmedLocalPlaceholder(const ConfirmedLocalFile &local) {
 void SendConfirmedFile(
 		not_null<Main::Session*> session,
 		const std::shared_ptr<FilePrepareResult> &file) {
-	if (!Core::IsPeerAllowed(file->to.peer)) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(file->to.peer)) {
 		Core::LogDevOnlyPeerBlocked("Api::SendConfirmedFile");
 		return;
 	}

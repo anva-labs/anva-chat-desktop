@@ -11,48 +11,31 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/debug_log.h"
 
-#include <atomic>
 #include <cstdlib>
 
 namespace Core {
 namespace {
 
-constexpr auto kUninitializedPeerValue = ~uint64(0);
+struct Config {
+	PeerId allowed = PeerId(0);
+	bool hadNonEmptyInvalid = false;
+};
 
-std::atomic<uint64> GlobalAllowedPeerValue{ kUninitializedPeerValue };
-
-[[nodiscard]] uint64 ResolveFromEnv(bool *hadNonEmptyInvalid = nullptr) {
-	if (hadNonEmptyInvalid) {
-		*hadNonEmptyInvalid = false;
-	}
-	const auto raw = std::getenv(kDevOnlyPeerEnvVar);
-	if (!raw || !*raw) {
-		return 0;
-	}
-	const auto parsed = ParseDevOnlyPeerId(std::string_view(raw));
-	if (!parsed) {
-		if (hadNonEmptyInvalid) {
-			*hadNonEmptyInvalid = true;
+[[nodiscard]] const Config &CachedConfig() {
+	static const auto kConfig = [] {
+		auto result = Config();
+		const auto raw = std::getenv(kDevOnlyPeerEnvVar);
+		if (!raw || !*raw) {
+			return result;
 		}
-		return 0;
-	}
-	return parsed->value;
-}
-
-[[nodiscard]] uint64 LoadAllowedPeerValue() {
-	auto value = GlobalAllowedPeerValue.load(std::memory_order_acquire);
-	if (value == kUninitializedPeerValue) {
-		value = ResolveFromEnv();
-		auto expected = kUninitializedPeerValue;
-		if (!GlobalAllowedPeerValue.compare_exchange_strong(
-				expected,
-				value,
-				std::memory_order_acq_rel,
-				std::memory_order_acquire)) {
-			value = expected;
+		if (const auto parsed = ParseDevOnlyPeerId(std::string_view(raw))) {
+			result.allowed = *parsed;
+		} else {
+			result.hadNonEmptyInvalid = true;
 		}
-	}
-	return value;
+		return result;
+	}();
+	return kConfig;
 }
 
 } // namespace
@@ -80,33 +63,24 @@ std::optional<PeerId> ParseDevOnlyPeerId(std::string_view raw) {
 }
 
 bool IsDevOnlyPeerActive() {
-	return LoadAllowedPeerValue() != 0;
+	return CachedConfig().allowed != PeerId(0);
 }
 
 PeerId AllowedPeerId() {
-	const auto value = LoadAllowedPeerValue();
-	return value ? PeerId(PeerIdHelper(value)) : PeerId(0);
+	return CachedConfig().allowed;
 }
 
 bool IsPeerAllowed(PeerId peerId) {
-	const auto allowed = LoadAllowedPeerValue();
-	return !allowed || (peerId.value == allowed);
-}
-
-void ReloadDevOnlyPeerFilter() {
-	GlobalAllowedPeerValue.store(
-		ResolveFromEnv(),
-		std::memory_order_release);
+	const auto allowed = CachedConfig().allowed;
+	return !allowed || (peerId == allowed);
 }
 
 void LogDevOnlyPeerStartupStatus() {
-	auto hadNonEmptyInvalid = false;
-	const auto value = ResolveFromEnv(&hadNonEmptyInvalid);
-	GlobalAllowedPeerValue.store(value, std::memory_order_release);
-	if (value != 0) {
+	const auto &config = CachedConfig();
+	if (config.allowed != PeerId(0)) {
 		LOG(("[DevOnlyPeer] active "
 			"(single-peer whitelist mode enabled; peer id redacted)"));
-	} else if (hadNonEmptyInvalid) {
+	} else if (config.hadNonEmptyInvalid) {
 		LOG(("[DevOnlyPeer] inactive "
 			"(invalid ANVA_DEV_ONLY_PEER_ID ignored)"));
 	}

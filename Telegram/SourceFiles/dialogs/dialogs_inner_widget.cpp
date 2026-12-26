@@ -4616,6 +4616,18 @@ void InnerWidget::refreshFilterResults() {
 	const auto append = [&](not_null<IndexedList*> list) {
 		const auto results = list->filtered(words);
 		auto top = filteredHeight();
+		if (!Core::IsDevOnlyPeerActive()) {
+			auto i = _filterResults.insert(
+				end(_filterResults),
+				begin(results),
+				end(results));
+			for (const auto e = end(_filterResults); i != e; ++i) {
+				i->top = top;
+				i->row->recountHeight(_narrowRatio, _filterId);
+				top += i->row->height();
+			}
+			return;
+		}
 		for (const auto &row : results) {
 			if (const auto peer = row->key().peer()
 				; peer && !Core::IsPeerAllowed(peer->id)) {
@@ -4643,9 +4655,11 @@ void InnerWidget::refreshFilterResults() {
 		}
 	}
 	for (const auto &[key, row] : _filterResultsGlobal) {
-		if (const auto peer = key.peer()
-			; peer && !Core::IsPeerAllowed(peer->id)) {
-			continue;
+		if (Core::IsDevOnlyPeerActive()) {
+			if (const auto peer = key.peer()
+				; peer && !Core::IsPeerAllowed(peer->id)) {
+				continue;
+			}
 		}
 		if (!ranges::contains(_filterResults, key, &FilterResult::key)) {
 			const auto height = filteredHeight();
@@ -4657,8 +4671,11 @@ void InnerWidget::refreshFilterResults() {
 }
 
 void InnerWidget::appendToFiltered(Key key) {
-	if (const auto peer = key.peer(); peer && !Core::IsPeerAllowed(peer->id)) {
-		return;
+	if (Core::IsDevOnlyPeerActive()) {
+		if (const auto peer = key.peer()
+			; peer && !Core::IsPeerAllowed(peer->id)) {
+			return;
+		}
 	}
 	for (const auto &row : _filterResults) {
 		if (row.key() == key) {
@@ -5048,7 +5065,9 @@ void InnerWidget::searchReceived(
 		: (!_openedForum || _searchState.inChat.topic())
 		? _searchState.inChat
 		: Key(_openedForum->history());
-	if (inject && !Core::IsPeerAllowed(inject->history()->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& inject
+		&& !Core::IsPeerAllowed(inject->history()->peer->id)) {
 		inject = nullptr;
 	}
 	if (inject
@@ -5069,7 +5088,8 @@ void InnerWidget::searchReceived(
 	auto &results = toPreview ? _previewResults : _searchResults;
 	for (const auto &item : messages) {
 		const auto history = item->history();
-		if (!Core::IsPeerAllowed(history->peer->id)) {
+		if (Core::IsDevOnlyPeerActive()
+			&& !Core::IsPeerAllowed(history->peer->id)) {
 			continue;
 		}
 		if (toPreview || !uniquePeers || !hasHistoryInResults(history)) {
@@ -5111,7 +5131,7 @@ void InnerWidget::peerSearchReceived(Api::PeerSearchResult result) {
 	_peerSearchResults.reserve(result.peers.size()
 		+ result.sponsored.size());
 	for	(const auto &peer : result.my) {
-		if (!Core::IsPeerAllowed(peer->id)) {
+		if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
 			continue;
 		}
 		appendToFiltered(peer->owner().history(peer));
@@ -5126,7 +5146,7 @@ void InnerWidget::peerSearchReceived(Api::PeerSearchResult result) {
 	auto added = base::flat_set<not_null<PeerData*>>();
 	for (const auto &sponsored : result.sponsored) {
 		const auto peer = sponsored.peer;
-		if (!Core::IsPeerAllowed(peer->id)
+		if ((Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id))
 			|| inlist(peer)
 			|| _sponsoredRemoved.contains(peer)) {
 			continue;
@@ -5140,7 +5160,7 @@ void InnerWidget::peerSearchReceived(Api::PeerSearchResult result) {
 		added.emplace(peer);
 	}
 	for (const auto &peer : result.peers) {
-		if (!Core::IsPeerAllowed(peer->id)
+		if ((Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id))
 			|| added.contains(peer)
 			|| inlist(peer)) {
 			continue;
@@ -6735,10 +6755,12 @@ RowDescriptor InnerWidget::computeJump(
 }
 
 bool InnerWidget::jumpToDialogRow(RowDescriptor to) {
-	if (const auto peer = to.key.peer()
-		; peer && !Core::IsPeerAllowed(peer->id)) {
-		Core::LogDevOnlyPeerBlocked("dialogs_jump");
-		return false;
+	if (Core::IsDevOnlyPeerActive()) {
+		if (const auto peer = to.key.peer()
+			; peer && !Core::IsPeerAllowed(peer->id)) {
+			Core::LogDevOnlyPeerBlocked("dialogs_jump");
+			return false;
+		}
 	}
 	if (to == chatListEntryLast()) {
 		_listBottomReached.fire({});

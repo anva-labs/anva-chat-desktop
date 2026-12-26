@@ -966,7 +966,8 @@ void RepliesList::readTill(
 }
 
 void RepliesList::sendReadTillRequest() {
-	if (!Core::IsPeerAllowed(_history->peer->id)) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(_history->peer->id)) {
 		Core::LogDevOnlyPeerBlocked("RepliesList::sendReadTillRequest");
 		return;
 	}

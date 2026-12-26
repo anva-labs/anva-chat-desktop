@@ -22,7 +22,6 @@ inline constexpr auto kDevOnlyPeerEnvVar = "ANVA_DEV_ONLY_PEER_ID";
 [[nodiscard]] bool IsDevOnlyPeerActive();
 [[nodiscard]] PeerId AllowedPeerId();
 [[nodiscard]] bool IsPeerAllowed(PeerId peerId);
-void ReloadDevOnlyPeerFilter();
 void LogDevOnlyPeerStartupStatus();
 void LogDevOnlyPeerBlocked(const char *surface);
 
@@ -43,9 +42,6 @@ void LogDevOnlyPeerBlocked(const char *surface);
 
 [[nodiscard]] inline constexpr bool IsPeerAllowed(PeerId) noexcept {
 	return true;
-}
-
-inline void ReloadDevOnlyPeerFilter() noexcept {
 }
 
 inline void LogDevOnlyPeerStartupStatus() noexcept {

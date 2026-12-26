@@ -3474,7 +3474,7 @@ bool History::trackUnreadMessages() const {
 }
 
 bool History::shouldBeInChatList() const {
-	if (!Core::IsPeerAllowed(peer->id)) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
 		return false;
 	}
 	if (peer->migrateTo() || !folderKnown()) {
