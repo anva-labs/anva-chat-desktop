@@ -1012,7 +1012,15 @@ void Widget::chosenRow(const ChosenRow &row) {
 		if (row.userpicClick) {
 			const auto list = Data::StorySourcesList::Hidden;
 			const auto &sources = session().data().stories().sources(list);
-			if (!sources.empty()) {
+			if (Core::IsDevOnlyPeerActive()) {
+				const auto i = ranges::find_if(sources, [](const auto &info) {
+					return Core::IsPeerAllowed(info.id);
+				});
+				if (i != end(sources)) {
+					controller()->openPeerStories(i->id, list);
+					return;
+				}
+			} else if (!sources.empty()) {
 				controller()->openPeerStories(sources.front().id, list);
 				return;
 			}

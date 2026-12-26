@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/stickers_lottie.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/local_url_handlers.h"
 #include "core/shortcuts.h"
 #include "core/ui_integration.h" // TextContext
@@ -2849,6 +2850,11 @@ void AttachWebView::resolveUsername(
 }
 
 void AttachWebView::open(WebViewDescriptor &&descriptor) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(descriptor.bot->id)) {
+		Core::LogDevOnlyPeerBlocked("AttachWebView::open");
+		return;
+	}
 	for (const auto &instance : _instances) {
 		if (instance->bot() == descriptor.bot
 			&& instance->source() == descriptor.source) {
@@ -3161,7 +3167,9 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 		if (!addBots
 			|| !bot.inAttachMenu
 			|| !PeerMatchesTypes(peer, bot.user, bot.types)
-			|| bot.user->isOldWalletBot()) {
+			|| bot.user->isOldWalletBot()
+			|| (Core::IsDevOnlyPeerActive()
+				&& !Core::IsPeerAllowed(bot.user->id))) {
 			continue;
 		}
 		const auto callback = [=] {

@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/mime_type.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -591,6 +592,10 @@ void DownloadManager::deleteFiles(const std::vector<GlobalMsgId> &ids) {
 }
 
 void DownloadManager::deleteAll() {
+	if (Core::IsDevOnlyPeerActive()) {
+		Core::LogDevOnlyPeerBlocked("DownloadManager::deleteAll");
+		return;
+	}
 	auto descriptor = DeleteFilesDescriptor();
 	for (auto &[session, data] : _sessions) {
 		if (!data.downloaded.empty()) {

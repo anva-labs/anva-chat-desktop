@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/downloads/info_downloads_widget.h"
 
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_download_manager.h"
 #include "data/data_user.h"
 #include "info/downloads/info_downloads_inner_widget.h"
@@ -112,6 +113,9 @@ void AddDeleteAllAction(
 		not_null<QWidget*> widget,
 		not_null<Controller*> controller,
 		const Ui::Menu::MenuCallback &addAction) {
+	if (Core::IsDevOnlyPeerActive()) {
+		return;
+	}
 	const auto window = controller->parentController();
 	const auto deleteAll = [=] {
 		auto &manager = Core::App().downloadManager();

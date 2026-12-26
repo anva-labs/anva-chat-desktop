@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/tabbed_selector.h" // ChatHelpers::FileChosen.
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/recent_inline_bots.h"
 #include "data/components/top_peers.h"
@@ -574,6 +575,8 @@ void FieldAutocomplete::updateFiltered(bool resetScroll) {
 		if (_addInlineBots) {
 			for (const auto &user : _session->recentInlineBots().list()) {
 				if (user->isInaccessible()
+					|| (Core::IsDevOnlyPeerActive()
+						&& !Core::IsPeerAllowed(user->id))
 					|| (!listAllSuggestions
 						&& filterNotPassedByUsername(user))) {
 					continue;
@@ -586,6 +589,8 @@ void FieldAutocomplete::updateFiltered(bool resetScroll) {
 			if (!user
 				|| user->isInaccessible()
 				|| !user->isBot()
+				|| (Core::IsDevOnlyPeerActive()
+					&& !Core::IsPeerAllowed(user->id))
 				|| (!listAllSuggestions
 					&& filterNotPassedByUsername(user))
 				|| containsMentionUser(user)) {

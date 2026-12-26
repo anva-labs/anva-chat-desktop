@@ -620,6 +620,11 @@ bool MainWidget::shareUrl(
 		not_null<Data::Thread*> thread,
 		const QString &url,
 		const QString &text) const {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(thread->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("MainWidget::shareUrl");
+		return false;
+	}
 	if (!Data::CanSendTexts(thread)) {
 		_controller->show(Ui::MakeInformBox(tr::lng_share_cant()));
 		return false;
@@ -655,6 +660,11 @@ bool MainWidget::shareUrl(
 bool MainWidget::sendPaths(
 		not_null<Data::Thread*> thread,
 		const QStringList &paths) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(thread->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("MainWidget::sendPaths");
+		return false;
+	}
 	if (!Data::CanSendAnyOf(thread, Data::FilesSendRestrictions())) {
 		_controller->showToast(
 			tr::lng_forward_send_files_cant(tr::now));

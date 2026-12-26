@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "inline_bots/inline_results_widget.h"
 
+#include "core/dev_only_peer_filter.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "inline_bots/inline_bot_result.h"
@@ -427,6 +428,12 @@ void Widget::inlineResultsDone(const MTPmessages_BotResults &result) {
 }
 
 void Widget::queryInlineBot(UserData *bot, PeerData *peer, QString query) {
+	if (Core::IsDevOnlyPeerActive()
+		&& ((bot && !Core::IsPeerAllowed(bot->id))
+			|| (peer && !Core::IsPeerAllowed(peer->id)))) {
+		Core::LogDevOnlyPeerBlocked("InlineResults::queryInlineBot");
+		return;
+	}
 	bool force = false;
 	_inlineQueryPeer = peer;
 	if (bot != _inlineBot) {
@@ -454,6 +461,12 @@ void Widget::queryInlineBot(UserData *bot, PeerData *peer, QString query) {
 
 void Widget::onInlineRequest() {
 	if (_inlineRequestId || !_inlineBot || !_inlineQueryPeer) return;
+	if (Core::IsDevOnlyPeerActive()
+		&& (!Core::IsPeerAllowed(_inlineBot->id)
+			|| !Core::IsPeerAllowed(_inlineQueryPeer->id))) {
+		Core::LogDevOnlyPeerBlocked("InlineResults::onInlineRequest");
+		return;
+	}
 	_inlineQuery = _inlineNextQuery;
 
 	QString nextOffset;

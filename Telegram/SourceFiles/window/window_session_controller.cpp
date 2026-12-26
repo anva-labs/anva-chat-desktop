@@ -2721,6 +2721,12 @@ bool SessionController::switchInlineQuery(
 		const QString &query) {
 	Expects(to.key.owningHistory() != nullptr);
 
+	if (Core::IsDevOnlyPeerActive()
+		&& (!Core::IsPeerAllowed(to.key.owningHistory()->peer->id)
+			|| !Core::IsPeerAllowed(bot->id))) {
+		Core::LogDevOnlyPeerBlocked("switchInlineQuery");
+		return false;
+	}
 	using Section = Dialogs::EntryState::Section;
 
 	const auto thread = to.key.thread();
@@ -4197,6 +4203,10 @@ void SessionController::openPeerStory(
 		not_null<PeerData*> peer,
 		StoryId storyId,
 		Data::StoriesContext context) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
+		Core::LogDevOnlyPeerBlocked("openPeerStory");
+		return;
+	}
 	using namespace Media::View;
 	using namespace Data;
 
@@ -4218,6 +4228,10 @@ void SessionController::openPeerStories(
 		std::optional<Data::StorySourcesList> list,
 		bool onlyLive,
 		bool afterReload) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peerId)) {
+		Core::LogDevOnlyPeerBlocked("openPeerStories");
+		return;
+	}
 	using namespace Media::View;
 	using namespace Data;
 

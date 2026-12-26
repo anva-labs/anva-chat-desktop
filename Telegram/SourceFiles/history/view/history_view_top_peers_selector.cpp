@@ -100,7 +100,7 @@ void ShowTopPeersSelector(
 		QPoint globalPos) {
 	const auto session = &show->session();
 	const auto peers = CollectPeers(session);
-	if (peers.empty()) {
+	if (Core::IsDevOnlyPeerActive() && peers.empty()) {
 		return;
 	}
 	auto thumbnails = std::vector<std::shared_ptr<Ui::DynamicImage>>();

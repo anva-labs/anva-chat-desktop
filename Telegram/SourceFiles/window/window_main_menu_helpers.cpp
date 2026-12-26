@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "apiwrap.h"
 #include "base/platform/base_platform_info.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_document.h"
@@ -262,7 +263,7 @@ not_null<Ui::SettingsButton*> AddMyChannelsBox(
 	using Menu = base::unique_qptr<Ui::PopupMenu>;
 	const auto menu = button->lifetime().make_state<Menu>();
 	button->addClickHandler([=](Qt::MouseButton which) {
-		if (which != Qt::RightButton) {
+		if (which != Qt::RightButton || Core::IsDevOnlyPeerActive()) {
 			return;
 		}
 
@@ -299,7 +300,11 @@ void SetupMenuBots(
 		wrap->clear();
 		for (const auto &bot : bots->attachBots()) {
 			const auto user = bot.user;
-			if (!bot.inMainMenu || !bot.media || user->isOldWalletBot()) {
+			if (!bot.inMainMenu
+				|| !bot.media
+				|| user->isOldWalletBot()
+				|| (Core::IsDevOnlyPeerActive()
+					&& !Core::IsPeerAllowed(user->id))) {
 				continue;
 			} else if (const auto media = bot.media; !media->loaded()) {
 				if (!*iconLoadLifetime) {

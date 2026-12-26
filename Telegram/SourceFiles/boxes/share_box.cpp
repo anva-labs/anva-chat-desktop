@@ -2211,7 +2211,7 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 							const MTP::Response &) {
 						requestFail(error, requestKey);
 					});
-				if (!sentId) {
+				if (Core::IsDevOnlyPeerActive() && !sentId) {
 					state->requests.remove(requestKey);
 					state->failed = true;
 				}

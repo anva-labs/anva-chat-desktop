@@ -459,7 +459,9 @@ void ChatsListBoxController::rebuildRows() {
 		return count;
 	};
 	auto added = 0;
-	if (!savedMessagesChatStatus().isEmpty()) {
+	if (!savedMessagesChatStatus().isEmpty()
+		&& (!Core::IsDevOnlyPeerActive()
+			|| Core::IsPeerAllowed(session().userPeerId()))) {
 		if (appendRow(session().data().history(session().user()))) {
 			++added;
 		}
@@ -984,6 +986,9 @@ QString ChooseRecipientBoxController::savedMessagesChatStatus() const {
 auto ChooseRecipientBoxController::createRow(
 		not_null<History*> history) -> std::unique_ptr<Row> {
 	const auto peer = history->peer;
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
+		return nullptr;
+	}
 	const auto skip = _filter
 		? !_filter(history)
 		: ((peer->isBroadcast() && !Data::CanSendAnything(peer))

@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/tabbed_selector.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/ui_integration.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/stickers/data_stickers.h"
@@ -560,6 +561,11 @@ void EditFilterBox(
 		Fn<void(
 			const Data::ChatFilter &data,
 			Fn<void(Data::ChatFilter)> next)> saveAnd) {
+	if (Core::IsDevOnlyPeerActive()) {
+		Core::LogDevOnlyPeerBlocked("EditFilterBox");
+		crl::on_main(box, [=] { box->closeBox(); });
+		return;
+	}
 	using namespace rpl::mappers;
 	constexpr auto kColorsCount = 8;
 	constexpr auto kNoTag = kColorsCount - 1;
@@ -1178,6 +1184,11 @@ void EditFilterBox(
 	});
 
 	const auto save = [=] {
+		if (Core::IsDevOnlyPeerActive()) {
+			Core::LogDevOnlyPeerBlocked("EditFilterBox::save");
+			box->closeBox();
+			return;
+		}
 		if (const auto result = collect()) {
 			box->closeBox();
 			doneCallback(*result);
@@ -1198,6 +1209,10 @@ void EditExistingFilter(
 		FilterId id) {
 	Expects(id != 0);
 
+	if (Core::IsDevOnlyPeerActive()) {
+		Core::LogDevOnlyPeerBlocked("EditExistingFilter");
+		return;
+	}
 	const auto session = &window->session();
 	const auto &list = session->data().chatsFilters().list();
 	const auto i = ranges::find(list, id, &Data::ChatFilter::id);
