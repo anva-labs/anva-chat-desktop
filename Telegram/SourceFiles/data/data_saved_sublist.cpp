@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_unread_things.h"
 #include "apiwrap.h"
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_drafts.h"
@@ -648,6 +649,10 @@ void SavedSublist::readTill(
 void SavedSublist::sendReadTillRequest() {
 	const auto parentChat = _parent->parentChat();
 	if (!parentChat) {
+		return;
+	}
+	if (!Core::IsPeerAllowed(parentChat->id)) {
+		Core::LogDevOnlyPeerBlocked("SavedSublist::sendReadTillRequest");
 		return;
 	}
 	if (_readRequestTimer.isActive()) {

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_channel.h"
 #include "data/data_community.h"
 #include "data/data_forum.h"
@@ -800,7 +801,7 @@ void RaiseAboveSiblings(not_null<QWidget*> card) {
 } // namespace
 
 void SavedWindows::startRestore() {
-	if (_toRestore.empty()) {
+	if (Core::IsDevOnlyPeerActive() || _toRestore.empty()) {
 		_restoreFinished = true;
 		return;
 	}

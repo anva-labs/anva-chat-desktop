@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/add_contact_box.h"
 #include "boxes/delete_messages_box.h"
 #include "boxes/star_gift_auction_box.h"
+#include "core/dev_only_peer_filter.h"
 #include "history/view/reactions/history_view_reactions.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -724,6 +725,10 @@ void OpenPeerWithSidebar(
 void SessionNavigation::showPeerByLinkResolved(
 		not_null<PeerData*> peer,
 		const PeerByLinkInfo &info) {
+	if (!Core::IsPeerAllowed(peer->id)) {
+		Core::LogDevOnlyPeerBlocked("showPeerByLinkResolved");
+		return;
+	}
 	auto params = SectionShow{
 		SectionShow::Way::Forward
 	};
@@ -1389,6 +1394,10 @@ void SessionNavigation::showRepliesForMessage(
 		MsgId rootId,
 		MsgId commentId,
 		const SectionShow &params) {
+	if (!Core::IsPeerAllowed(history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("showRepliesForMessage");
+		return;
+	}
 	if (const auto topic = history->peer->forumTopicFor(rootId)) {
 		auto replies = topic->replies();
 		if (replies->unreadCountKnown()) {
@@ -1505,6 +1514,10 @@ void SessionNavigation::showRepliesForMessage(
 void SessionNavigation::showPeerInfo(
 		PeerId peerId,
 		const SectionShow &params) {
+	if (peerId && !Core::IsPeerAllowed(peerId)) {
+		Core::LogDevOnlyPeerBlocked("showPeerInfo");
+		return;
+	}
 	showPeerInfo(_session->data().peer(peerId), params);
 }
 
@@ -1512,6 +1525,10 @@ void SessionNavigation::showTopic(
 		not_null<Data::ForumTopic*> topic,
 		MsgId itemId,
 		const SectionShow &params) {
+	if (!Core::IsPeerAllowed(topic->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("showTopic");
+		return;
+	}
 	return showRepliesForMessage(
 		topic->history(),
 		topic->rootId(),
@@ -1523,6 +1540,12 @@ void SessionNavigation::showSublist(
 		not_null<Data::SavedSublist*> sublist,
 		MsgId itemId,
 		const SectionShow &params) {
+	if (!Core::IsPeerAllowed(sublist->owningHistory()->peer->id)
+		|| (sublist->sublistPeer()
+			&& !Core::IsPeerAllowed(sublist->sublistPeer()->id))) {
+		Core::LogDevOnlyPeerBlocked("showSublist");
+		return;
+	}
 	using namespace HistoryView;
 	auto memento = std::make_shared<ChatMemento>(
 		ChatViewId{
@@ -1538,6 +1561,10 @@ void SessionNavigation::showThread(
 		not_null<Data::Thread*> thread,
 		MsgId itemId,
 		const SectionShow &params) {
+	if (!Core::IsPeerAllowed(thread->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("showThread");
+		return;
+	}
 	if (const auto topic = thread->asTopic()) {
 		showTopic(topic, itemId, params);
 	} else if (const auto sublist = thread->asSublist()) {
@@ -1553,6 +1580,10 @@ void SessionNavigation::showThread(
 void SessionNavigation::showPeerInfo(
 		not_null<PeerData*> peer,
 		const SectionShow &params) {
+	if (!Core::IsPeerAllowed(peer->id)) {
+		Core::LogDevOnlyPeerBlocked("showPeerInfo");
+		return;
+	}
 	//if (Adaptive::ThreeColumn()
 	//	&& !Core::App().settings().thirdSectionInfoEnabled()) {
 	//	Core::App().settings().setThirdSectionInfoEnabled(true);
@@ -1564,6 +1595,10 @@ void SessionNavigation::showPeerInfo(
 void SessionNavigation::showPeerInfo(
 		not_null<Data::Thread*> thread,
 		const SectionShow &params) {
+	if (!Core::IsPeerAllowed(thread->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("showPeerInfo");
+		return;
+	}
 	if (const auto topic = thread->asTopic()) {
 		showSection(std::make_shared<Info::Memento>(topic), params);
 	} else if (const auto sublist = thread->asSublist()
@@ -3308,6 +3343,10 @@ void SessionController::clearChooseReportMessages() const {
 void SessionController::showInNewWindow(
 		SeparateId id,
 		MsgId msgId) {
+	if (id.thread && !Core::IsPeerAllowed(id.thread->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("showInNewWindow");
+		return;
+	}
 	if (!CanShowSeparateWindow(id)) {
 		Assert(id.thread != nullptr);
 		showThread(id.thread, msgId, SectionShow::Way::ClearStack);
@@ -3360,6 +3399,10 @@ void SessionController::showPeerHistory(
 		PeerId peerId,
 		const SectionShow &params,
 		MsgId msgId) {
+	if (peerId && !Core::IsPeerAllowed(peerId)) {
+		Core::LogDevOnlyPeerBlocked("showPeerHistory");
+		return;
+	}
 	if (const auto peer = session().data().peerLoaded(peerId)) {
 		if (const auto channel = peer->asChannel()) {
 			if (channel->isCommunity()) {
@@ -3374,6 +3417,10 @@ void SessionController::showPeerHistory(
 void SessionController::showMessage(
 		not_null<const HistoryItem*> item,
 		const SectionShow &params) {
+	if (!Core::IsPeerAllowed(item->history()->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("showMessage");
+		return;
+	}
 	_window->invokeForSessionController(
 		&item->history()->session().account(),
 		item->history()->peer,

@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/stickers_lottie.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/mime_type.h" // Core::IsMimeSticker
 #include "data/business/data_business_chatbots.h"
 #include "data/business/data_business_info.h"
@@ -1947,7 +1948,7 @@ void Session::setupUserIsContactViewer() {
 				"userIsContactChanged() called for a not loaded user!"));
 			return;
 		}
-		if (user->isContact()) {
+		if (user->isContact() && Core::IsPeerAllowed(user->id)) {
 			const auto history = this->history(user->id);
 			_contactsList.addByName(history);
 			if (!history->inChatList()) {
@@ -5788,7 +5789,8 @@ void Session::removeChatListEntry(Dialogs::Key key) {
 		.key = key,
 		.existenceChanged = true
 	});
-	if (_contactsList.contains(key)) {
+	if (_contactsList.contains(key)
+		&& (!key.peer() || Core::IsPeerAllowed(key.peer()->id))) {
 		if (!_contactsNoChatsList.contains(key)) {
 			_contactsNoChatsList.addByName(key);
 		}

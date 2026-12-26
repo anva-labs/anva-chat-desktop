@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_pinned_list.h"
 
+#include "core/dev_only_peer_filter.h"
 #include "data/data_channel.h"
 #include "data/data_forum.h"
 #include "data/data_saved_messages.h"
@@ -36,6 +37,9 @@ void PinnedList::setLimit(int limit) {
 void PinnedList::addPinned(Key key) {
 	Expects(key.entry()->folderKnown());
 
+	if (const auto peer = key.peer(); peer && !Core::IsPeerAllowed(peer->id)) {
+		return;
+	}
 	addPinnedGetPosition(key);
 }
 
@@ -55,6 +59,10 @@ void PinnedList::setPinned(Key key, bool pinned) {
 	Expects(key.entry()->folderKnown() || _filterId != 0);
 
 	if (pinned) {
+		if (const auto peer = key.peer()
+			; peer && !Core::IsPeerAllowed(peer->id)) {
+			return;
+		}
 		const int position = addPinnedGetPosition(key);
 		if (position) {
 			const auto begin = _data.begin();
@@ -150,10 +158,14 @@ void PinnedList::applyList(const std::vector<not_null<History*>> &list) {
 
 	const auto count = int(list.size());
 	_data.reserve(count);
+	auto index = 0;
 	for (auto i = 0; i != count; ++i) {
 		const auto history = list[i];
+		if (!Core::IsPeerAllowed(history->peer->id)) {
+			continue;
+		}
 		_data.emplace_back(history);
-		history->cachePinnedIndex(_filterId, i + 1);
+		history->cachePinnedIndex(_filterId, ++index);
 	}
 
 	for (const auto &key : old) {

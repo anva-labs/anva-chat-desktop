@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/choose_filter_box.h"
 #include "boxes/peer_list_box.h"
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/ui_integration.h"
 #include "data/components/recent_peers.h"
 #include "data/components/top_peers.h"
@@ -3750,6 +3751,9 @@ rpl::producer<TopPeersList> TopPeersContent(
 		indices.reserve(top.size());
 		const auto now = base::unixtime::now();
 		for (const auto &peer : top) {
+			if (!Core::IsPeerAllowed(peer->id)) {
+				continue;
+			}
 			const auto user = peer->asUser();
 			if (user->isInaccessible()) {
 				continue;
@@ -3873,7 +3877,16 @@ rpl::producer<TopPeersList> TopPeersContent(
 }
 
 RecentPeersList RecentPeersContent(not_null<Main::Session*> session) {
-	return RecentPeersList{ session->recentPeers().list() };
+	if (!Core::IsDevOnlyPeerActive()) {
+		return RecentPeersList{ session->recentPeers().list() };
+	}
+	auto filtered = std::vector<not_null<PeerData*>>();
+	for (const auto &peer : session->recentPeers().list()) {
+		if (Core::IsPeerAllowed(peer->id)) {
+			filtered.push_back(peer);
+		}
+	}
+	return RecentPeersList{ std::move(filtered) };
 }
 
 object_ptr<Ui::BoxContent> StarsExamplesBox(

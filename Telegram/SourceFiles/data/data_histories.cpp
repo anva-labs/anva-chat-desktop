@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/ephemeral_messages.h"
 #include "data/components/scheduled_messages.h"
@@ -184,6 +185,10 @@ void Histories::clearAll() {
 }
 
 void Histories::readInbox(not_null<History*> history) {
+	if (!Core::IsPeerAllowed(history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Histories::readInbox");
+		return;
+	}
 	DEBUG_LOG(("Reading: readInbox called."));
 	if (history->lastServerMessageKnown()) {
 		const auto last = history->lastServerMessage();
@@ -261,6 +266,10 @@ void Histories::readInboxTill(
 		not_null<History*> history,
 		MsgId tillId,
 		bool force) {
+	if (!Core::IsPeerAllowed(history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Histories::readInboxTill");
+		return;
+	}
 	Expects(IsServerMsgId(tillId) || (!tillId && !force));
 
 	DEBUG_LOG(("Reading: readInboxTill %1, force %2."
@@ -352,6 +361,10 @@ void Histories::readInboxTill(
 }
 
 void Histories::readInboxOnNewMessage(not_null<HistoryItem*> item) {
+	if (!Core::IsPeerAllowed(item->history()->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Histories::readInboxOnNewMessage");
+		return;
+	}
 	if (!item->isRegular()) {
 		readClientSideMessage(item);
 	} else {
@@ -550,6 +563,10 @@ void Histories::applyPeerDialogs(const MTPmessages_PeerDialogs &dialogs) {
 void Histories::changeDialogUnreadMark(
 		not_null<History*> history,
 		bool unread) {
+	if (!Core::IsPeerAllowed(history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Histories::changeDialogUnreadMark");
+		return;
+	}
 	history->setUnreadMark(unread);
 
 	using Flag = MTPmessages_MarkDialogUnread::Flag;
@@ -563,6 +580,10 @@ void Histories::changeDialogUnreadMark(
 void Histories::changeSublistUnreadMark(
 		not_null<Data::SavedSublist*> sublist,
 		bool unread) {
+	if (!Core::IsPeerAllowed(sublist->owningHistory()->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Histories::changeSublistUnreadMark");
+		return;
+	}
 	const auto parent = sublist->parentChat();
 	if (!parent) {
 		return;
@@ -749,6 +770,12 @@ void Histories::sendReadRequests() {
 void Histories::sendReadRequest(not_null<History*> history, State &state) {
 	Expects(state.willReadTill > state.sentReadTill);
 
+	if (!Core::IsPeerAllowed(history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Histories::sendReadRequest");
+		state.willReadTill = 0;
+		state.willReadWhen = 0;
+		return;
+	}
 	const auto tillId = state.sentReadTill = base::take(state.willReadTill);
 	state.willReadWhen = 0;
 	state.sentReadDone = false;
@@ -826,6 +853,10 @@ void Histories::deleteMessages(
 		not_null<History*> history,
 		const QVector<MTPint> &ids,
 		bool revoke) {
+	if (!Core::IsPeerAllowed(history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Histories::deleteMessages");
+		return;
+	}
 	sendRequest(history, RequestType::Delete, [=](Fn<void()> finish) {
 		const auto done = [=](const MTPmessages_AffectedMessages &result) {
 			session().api().applyAffectedMessages(history->peer, result);
@@ -852,6 +883,10 @@ void Histories::deleteAllMessages(
 		MsgId deleteTillId,
 		bool justClear,
 		bool revoke) {
+	if (!Core::IsPeerAllowed(history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Histories::deleteAllMessages");
+		return;
+	}
 	sendRequest(history, RequestType::Delete, [=](Fn<void()> finish) {
 		const auto peer = history->peer;
 		const auto chat = peer->asChat();
@@ -947,6 +982,10 @@ void Histories::deleteMessagesByDates(
 	TimeId minDate,
 	TimeId maxDate,
 	bool revoke) {
+	if (!Core::IsPeerAllowed(history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Histories::deleteMessagesByDates");
+		return;
+	}
 	sendRequest(history, RequestType::Delete, [=](Fn<void()> finish) {
 		const auto peer = history->peer;
 		using Flag = MTPmessages_DeleteHistory::Flag;
@@ -981,6 +1020,10 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 	base::flat_map<BusinessShortcutId, QVector<MTPint>> quickIdsByShortcut;
 	base::flat_set<not_null<DocumentData*>> savedMusic;
 	for (const auto &itemId : ids) {
+		if (!Core::IsPeerAllowed(itemId.peer)) {
+			Core::LogDevOnlyPeerBlocked("Histories::deleteMessages");
+			continue;
+		}
 		if (const auto item = _owner->message(itemId)) {
 			const auto history = item->history();
 			if (item->isSavedMusicItem()) {
@@ -1154,6 +1197,10 @@ int Histories::sendPreparedMessage(
 		Fn<PreparedMessage(not_null<History*>, FullReplyTo)> message,
 		Fn<void(const MTPUpdates&, const MTP::Response&)> done,
 		Fn<void(const MTP::Error&, const MTP::Response&)> fail) {
+	if (!Core::IsPeerAllowed(history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Histories::sendPreparedMessage");
+		return 0;
+	}
 	if (isCreatingTopic(history, replyTo.topicRootId)) {
 		const auto id = ++_requestAutoincrement;
 		const auto creatingId = FullMsgId(

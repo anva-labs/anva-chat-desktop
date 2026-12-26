@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/changelogs.h"
 #include "core/click_handler_types.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/mime_type.h"
 #include "core/shortcuts.h"
 #include "core/update_checker.h"
@@ -1450,6 +1451,10 @@ void MainWidget::showHistory(
 		PeerId peerId,
 		const SectionShow &params,
 		MsgId showAtMsgId) {
+	if (peerId && !Core::IsPeerAllowed(peerId)) {
+		Core::LogDevOnlyPeerBlocked("MainWidget::showHistory");
+		return;
+	}
 	if (peerId && _controller->window().locked()) {
 		if (params.activation != anim::activation::background) {
 			_controller->window().activate();
@@ -1459,6 +1464,10 @@ void MainWidget::showHistory(
 		if (peer->migrateTo()) {
 			peer = peer->migrateTo();
 			peerId = peer->id;
+			if (!Core::IsPeerAllowed(peerId)) {
+				Core::LogDevOnlyPeerBlocked("MainWidget::showHistory");
+				return;
+			}
 			if (showAtMsgId > 0) {
 				showAtMsgId = -showAtMsgId;
 			}
