@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "apiwrap.h"
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_forum.h"
@@ -965,6 +966,11 @@ void RepliesList::readTill(
 }
 
 void RepliesList::sendReadTillRequest() {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(_history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("RepliesList::sendReadTillRequest");
+		return;
+	}
 	if (_readRequestTimer.isActive()) {
 		_readRequestTimer.cancel();
 	}

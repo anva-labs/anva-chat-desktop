@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/changelogs.h"
 #include "core/click_handler_types.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/mime_type.h"
 #include "core/shortcuts.h"
 #include "core/update_checker.h"
@@ -669,6 +670,11 @@ bool MainWidget::shareUrl(
 		not_null<Data::Thread*> thread,
 		const QString &url,
 		const QString &text) const {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(thread->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("MainWidget::shareUrl");
+		return false;
+	}
 	if (!Data::CanSendTexts(thread)) {
 		_controller->show(Ui::MakeInformBox(tr::lng_share_cant()));
 		return false;
@@ -704,6 +710,11 @@ bool MainWidget::shareUrl(
 bool MainWidget::sendPaths(
 		not_null<Data::Thread*> thread,
 		const QStringList &paths) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(thread->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("MainWidget::sendPaths");
+		return false;
+	}
 	if (!Data::CanSendAnyOf(thread, Data::FilesSendRestrictions())) {
 		_controller->showToast(
 			tr::lng_forward_send_files_cant(tr::now));
@@ -1513,6 +1524,10 @@ void MainWidget::showHistory(
 		PeerId peerId,
 		const SectionShow &params,
 		MsgId showAtMsgId) {
+	if (Core::IsDevOnlyPeerActive() && peerId && !Core::IsPeerAllowed(peerId)) {
+		Core::LogDevOnlyPeerBlocked("MainWidget::showHistory");
+		return;
+	}
 	if (peerId && _controller->window().locked()) {
 		if (params.activation != anim::activation::background) {
 			_controller->window().activate();
@@ -1522,6 +1537,10 @@ void MainWidget::showHistory(
 		if (peer->migrateTo()) {
 			peer = peer->migrateTo();
 			peerId = peer->id;
+			if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peerId)) {
+				Core::LogDevOnlyPeerBlocked("MainWidget::showHistory");
+				return;
+			}
 			if (showAtMsgId > 0) {
 				showAtMsgId = -showAtMsgId;
 			}

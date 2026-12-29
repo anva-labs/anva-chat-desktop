@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/add_contact_box.h"
 #include "boxes/delete_messages_box.h"
 #include "boxes/star_gift_auction_box.h"
+#include "core/dev_only_peer_filter.h"
 #include "history/view/reactions/history_view_reactions.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -441,6 +442,11 @@ void SessionNavigation::showPeerByLink(const PeerByLinkInfo &info) {
 	if (!info.contactToken.isEmpty()) {
 		_api.request(base::take(_resolveRequestId)).cancel();
 		resolveContactToken(info.contactToken, [=](not_null<PeerData*> peer) {
+			if (Core::IsDevOnlyPeerActive()
+				&& !Core::IsPeerAllowed(peer->id)) {
+				Core::LogDevOnlyPeerBlocked("showPeerByLink");
+				return;
+			}
 			ApplyNoPaidToken(this, peer, info.noPaidToken, [=] {
 				showPeerByLinkResolved(peer, info);
 			});
@@ -450,6 +456,11 @@ void SessionNavigation::showPeerByLink(const PeerByLinkInfo &info) {
 	cancelContactTokenResolve();
 	if (!info.phone.isEmpty()) {
 		resolvePhone(info.phone, [=](not_null<PeerData*> peer) {
+			if (Core::IsDevOnlyPeerActive()
+				&& !Core::IsPeerAllowed(peer->id)) {
+				Core::LogDevOnlyPeerBlocked("showPeerByLink");
+				return;
+			}
 			ApplyNoPaidToken(this, peer, info.noPaidToken, [=] {
 				showPeerByLinkResolved(peer, info);
 			});
@@ -458,11 +469,21 @@ void SessionNavigation::showPeerByLink(const PeerByLinkInfo &info) {
 		resolveChatLink(info.chatLinkSlug, [=](
 				not_null<PeerData*> peer,
 				TextWithEntities draft) {
+			if (Core::IsDevOnlyPeerActive()
+				&& !Core::IsPeerAllowed(peer->id)) {
+				Core::LogDevOnlyPeerBlocked("showPeerByLink");
+				return;
+			}
 			Data::SetChatLinkDraft(peer, draft);
 			showPeerByLinkResolved(peer, info);
 		});
 	} else if (const auto name = std::get_if<QString>(&info.usernameOrId)) {
 		resolveUsername(*name, [=](not_null<PeerData*> peer) {
+			if (Core::IsDevOnlyPeerActive()
+				&& !Core::IsPeerAllowed(peer->id)) {
+				Core::LogDevOnlyPeerBlocked("showPeerByLink");
+				return;
+			}
 			ApplyNoPaidToken(this, peer, info.noPaidToken, [=] {
 				if (info.startAutoSubmit) {
 					peer->session().api().blockedPeers().unblock(
@@ -485,6 +506,11 @@ void SessionNavigation::showPeerByLink(const PeerByLinkInfo &info) {
 		}, info.referral);
 	} else if (const auto id = std::get_if<ChannelId>(&info.usernameOrId)) {
 		resolveChannelById(*id, [=](not_null<ChannelData*> channel) {
+			if (Core::IsDevOnlyPeerActive()
+				&& !Core::IsPeerAllowed(channel->id)) {
+				Core::LogDevOnlyPeerBlocked("showPeerByLink");
+				return;
+			}
 			showPeerByLinkResolved(channel, info);
 		});
 	}
@@ -730,6 +756,10 @@ void OpenPeerWithSidebar(
 void SessionNavigation::showPeerByLinkResolved(
 		not_null<PeerData*> peer,
 		const PeerByLinkInfo &info) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
+		Core::LogDevOnlyPeerBlocked("showPeerByLinkResolved");
+		return;
+	}
 	auto params = SectionShow{
 		SectionShow::Way::Forward
 	};
@@ -1408,6 +1438,11 @@ void SessionNavigation::showRepliesForMessage(
 		MsgId rootId,
 		MsgId commentId,
 		const SectionShow &params) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("showRepliesForMessage");
+		return;
+	}
 	const auto activation = params.activation;
 	const auto refuseUnavailable = [=](not_null<PeerData*> peer) {
 		if (peer->isBroadcast()) {
@@ -1546,6 +1581,10 @@ void SessionNavigation::showRepliesForMessage(
 void SessionNavigation::showPeerInfo(
 		PeerId peerId,
 		const SectionShow &params) {
+	if (Core::IsDevOnlyPeerActive() && peerId && !Core::IsPeerAllowed(peerId)) {
+		Core::LogDevOnlyPeerBlocked("showPeerInfo");
+		return;
+	}
 	showPeerInfo(_session->data().peer(peerId), params);
 }
 
@@ -1553,6 +1592,11 @@ void SessionNavigation::showTopic(
 		not_null<Data::ForumTopic*> topic,
 		MsgId itemId,
 		const SectionShow &params) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(topic->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("showTopic");
+		return;
+	}
 	return showRepliesForMessage(
 		topic->history(),
 		topic->rootId(),
@@ -1564,6 +1608,13 @@ void SessionNavigation::showSublist(
 		not_null<Data::SavedSublist*> sublist,
 		MsgId itemId,
 		const SectionShow &params) {
+	if (Core::IsDevOnlyPeerActive()
+		&& (!Core::IsPeerAllowed(sublist->owningHistory()->peer->id)
+			|| (sublist->sublistPeer()
+				&& !Core::IsPeerAllowed(sublist->sublistPeer()->id)))) {
+		Core::LogDevOnlyPeerBlocked("showSublist");
+		return;
+	}
 	using namespace HistoryView;
 	auto memento = std::make_shared<ChatMemento>(
 		ChatViewId{
@@ -1579,6 +1630,11 @@ void SessionNavigation::showThread(
 		not_null<Data::Thread*> thread,
 		MsgId itemId,
 		const SectionShow &params) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(thread->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("showThread");
+		return;
+	}
 	if (const auto topic = thread->asTopic()) {
 		showTopic(topic, itemId, params);
 	} else if (const auto sublist = thread->asSublist()) {
@@ -1594,6 +1650,10 @@ void SessionNavigation::showThread(
 void SessionNavigation::showPeerInfo(
 		not_null<PeerData*> peer,
 		const SectionShow &params) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
+		Core::LogDevOnlyPeerBlocked("showPeerInfo");
+		return;
+	}
 	//if (Adaptive::ThreeColumn()
 	//	&& !Core::App().settings().thirdSectionInfoEnabled()) {
 	//	Core::App().settings().setThirdSectionInfoEnabled(true);
@@ -1605,6 +1665,11 @@ void SessionNavigation::showPeerInfo(
 void SessionNavigation::showPeerInfo(
 		not_null<Data::Thread*> thread,
 		const SectionShow &params) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(thread->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("showPeerInfo");
+		return;
+	}
 	if (const auto topic = thread->asTopic()) {
 		showSection(std::make_shared<Info::Memento>(topic), params);
 	} else if (const auto sublist = thread->asSublist()
@@ -2379,6 +2444,11 @@ bool SessionController::openCommunityInDifferentWindow(
 }
 
 void SessionController::openCommunity(not_null<Data::CommunityInfo*> info) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(info->channel()->id)) {
+		Core::LogDevOnlyPeerBlocked("openCommunity");
+		return;
+	}
 	if (openCommunityInDifferentWindow(info)) {
 		return;
 	} else if (_openedCommunity.current() != info) {
@@ -2502,6 +2572,11 @@ void SessionController::showForum(
 		not_null<Data::Forum*> forum,
 		const SectionShow &params,
 		MsgId showAtMsgId) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(forum->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("showForum");
+		return;
+	}
 	const auto forced = params.forceTopicsList;
 	if (showForumInDifferentWindow(forum, params, showAtMsgId)) {
 		return;
@@ -2732,6 +2807,12 @@ bool SessionController::switchInlineQuery(
 		const QString &query) {
 	Expects(to.key.owningHistory() != nullptr);
 
+	if (Core::IsDevOnlyPeerActive()
+		&& (!Core::IsPeerAllowed(to.key.owningHistory()->peer->id)
+			|| !Core::IsPeerAllowed(bot->id))) {
+		Core::LogDevOnlyPeerBlocked("switchInlineQuery");
+		return false;
+	}
 	using Section = Dialogs::EntryState::Section;
 
 	const auto thread = to.key.thread();
@@ -3401,6 +3482,12 @@ void SessionController::showInNewWindow(
 			msgId = -msgId;
 		}
 	}
+	if (Core::IsDevOnlyPeerActive()
+		&& id.thread
+		&& !Core::IsPeerAllowed(id.thread->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("showInNewWindow");
+		return;
+	}
 	if (!CanShowSeparateWindow(id)) {
 		Assert(id.thread != nullptr);
 		auto params = SectionShow(SectionShow::Way::ClearStack);
@@ -3492,6 +3579,10 @@ void SessionController::showPeerHistory(
 		PeerId peerId,
 		const SectionShow &params,
 		MsgId msgId) {
+	if (Core::IsDevOnlyPeerActive() && peerId && !Core::IsPeerAllowed(peerId)) {
+		Core::LogDevOnlyPeerBlocked("showPeerHistory");
+		return;
+	}
 	if (const auto peer = session().data().peerLoaded(peerId)) {
 		if (const auto channel = peer->asChannel()) {
 			if (channel->isCommunity()) {
@@ -3506,6 +3597,11 @@ void SessionController::showPeerHistory(
 void SessionController::showMessage(
 		not_null<const HistoryItem*> item,
 		const SectionShow &params) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(item->history()->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("showMessage");
+		return;
+	}
 	_window->invokeForSessionController(
 		&item->history()->session().account(),
 		item->history()->peer,
@@ -4259,6 +4355,10 @@ void SessionController::openPeerStory(
 		StoryId storyId,
 		Data::StoriesContext context,
 		bool onlyLive) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
+		Core::LogDevOnlyPeerBlocked("openPeerStory");
+		return;
+	}
 	using namespace Media::View;
 	using namespace Data;
 
@@ -4291,6 +4391,10 @@ void SessionController::openPeerStories(
 		std::optional<Data::StorySourcesList> list,
 		bool onlyLive,
 		bool afterReload) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peerId)) {
+		Core::LogDevOnlyPeerBlocked("openPeerStories");
+		return;
+	}
 	using namespace Media::View;
 	using namespace Data;
 

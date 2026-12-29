@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "boxes/abstract_box.h" // Ui::show().
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/scheduled_messages.h"
 #include "data/components/welcome_messages.h"
@@ -295,6 +296,11 @@ mtpRequestId EditMessage(
 		FailCallback &&fail,
 		std::optional<MTPInputMedia> inputMedia = std::nullopt,
 		bool editCaption = true) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(item->history()->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Api::EditMessage");
+		return 0;
+	}
 	if (item->computeSuggestionActions()
 		== SuggestionActions::AcceptAndDecline) {
 		return SuggestMessageOrMedia(
@@ -757,6 +763,11 @@ mtpRequestId EditRichMessage(
 		SendOptions options,
 		Fn<void(mtpRequestId requestId)> done,
 		Fn<void(const QString &error, mtpRequestId requestId)> fail) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(item->history()->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Api::EditRichMessage");
+		return 0;
+	}
 	if (item->isWelcomeTemplate()) {
 		const auto history = item->history();
 		auto &welcome = history->session().welcomeMessages();

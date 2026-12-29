@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_folder.h"
 
 #include "apiwrap.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_changes.h"
 #include "data/data_histories.h"
 #include "data/data_session.h"
@@ -376,6 +377,9 @@ int Folder::fixedOnTopIndex() const {
 }
 
 bool Folder::shouldBeInChatList() const {
+	if (Core::IsDevOnlyPeerActive()) {
+		return !_chatsList.empty();
+	}
 	return !_chatsList.empty() || (_storiesCount > 0);
 }
 

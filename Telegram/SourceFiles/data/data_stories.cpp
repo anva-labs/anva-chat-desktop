@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/const_string.h"
 #include "base/unixtime.h"
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/components/top_peers.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -811,6 +812,30 @@ void Stories::notifySourcesChanged(StorySourcesList list) {
 
 void Stories::pushHiddenCountsToFolder() {
 	const auto &list = sources(StorySourcesList::Hidden);
+	if (Core::IsDevOnlyPeerActive()) {
+		auto count = 0;
+		auto unread = 0;
+		for (const auto &info : list) {
+			if (!Core::IsPeerAllowed(info.id)) {
+				continue;
+			}
+			++count;
+			if (info.unreadCount > 0) {
+				++unread;
+			}
+		}
+		if (!count) {
+			if (_folderForHidden) {
+				_folderForHidden->updateStoriesCount(0, 0);
+			}
+			return;
+		}
+		if (!_folderForHidden) {
+			_folderForHidden = _owner->folder(Folder::kId);
+		}
+		_folderForHidden->updateStoriesCount(count, unread);
+		return;
+	}
 	if (list.empty()) {
 		if (_folderForHidden) {
 			_folderForHidden->updateStoriesCount(0, 0);
@@ -1273,6 +1298,10 @@ void Stories::loadAround(FullStoryId id, StoriesContext context) {
 }
 
 void Stories::markAsRead(FullStoryId id, bool viewed) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(id.peer)) {
+		Core::LogDevOnlyPeerBlocked("Stories::markAsRead");
+		return;
+	}
 	if (id.peer == _owner->session().userPeerId()) {
 		setViewedSelfTill(id.story);
 		return;
@@ -1471,6 +1500,11 @@ void Stories::sendMarkAsReadRequest(
 	};
 
 	const auto api = &_owner->session().api();
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peerId)) {
+		Core::LogDevOnlyPeerBlocked("Stories::readStories");
+		finish();
+		return;
+	}
 	api->request(MTPstories_ReadStories(
 		peer->input(),
 		MTP_int(tillId)

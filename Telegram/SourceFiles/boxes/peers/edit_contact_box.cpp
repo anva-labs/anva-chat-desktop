@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/tabbed_selector.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/ui_integration.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/stickers/data_stickers.h"
@@ -757,6 +758,11 @@ void Controller::setupDeleteContactButton() {
 		const auto weak = base::make_weak(_box);
 		const auto deleteSure = [=](Fn<void()> &&close) {
 			close();
+			if (Core::IsDevOnlyPeerActive()
+				&& !Core::IsPeerAllowed(user->id)) {
+				Core::LogDevOnlyPeerBlocked("EditContactBox::deleteContact");
+				return;
+			}
 			user->session().api().request(MTPcontacts_DeleteContacts(
 				MTP_vector<MTPInputUser>(1, user->inputUser())
 			)).done([=](const MTPUpdates &result) {

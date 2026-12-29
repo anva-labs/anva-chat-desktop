@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/emoji_suggestions_widget.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/dev_only_peer_filter.h"
 #include "countries/countries_instance.h" // Countries::ExtractPhoneCode.
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -446,6 +447,10 @@ void AddContactBox::save() {
 	if (firstName.isEmpty()) {
 		firstName = lastName;
 		lastName = QString();
+	}
+	if (Core::IsDevOnlyPeerActive()) {
+		Core::LogDevOnlyPeerBlocked("AddContactBox::import");
+		return;
 	}
 	const auto weak = base::make_weak(this);
 	const auto session = _session;

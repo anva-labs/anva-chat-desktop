@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/unixtime.h"
 #include "boxes/filters/edit_filter_chats_list.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_community.h"
@@ -321,7 +322,9 @@ void PeerListGlobalSearchController::searchDone(
 		for (const auto &mtpPeer : list.v) {
 			const auto peer = _session->data().peerLoaded(
 				peerFromMTP(mtpPeer));
-			if (peer) {
+			if (peer
+				&& (!Core::IsDevOnlyPeerActive()
+					|| Core::IsPeerAllowed(peer->id))) {
 				delegate()->peerListSearchAddRow(peer);
 			}
 		}
@@ -512,7 +515,9 @@ void ChatsListBoxController::rebuildRows() {
 		return count;
 	};
 	auto added = 0;
-	if (!savedMessagesChatStatus().isEmpty()) {
+	if (!savedMessagesChatStatus().isEmpty()
+		&& (!Core::IsDevOnlyPeerActive()
+			|| Core::IsPeerAllowed(session().userPeerId()))) {
 		if (appendRow(session().data().history(session().user()))) {
 			++added;
 		}
@@ -1037,6 +1042,9 @@ QString ChooseRecipientBoxController::savedMessagesChatStatus() const {
 auto ChooseRecipientBoxController::createRow(
 		not_null<History*> history) -> std::unique_ptr<Row> {
 	const auto peer = history->peer;
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
+		return nullptr;
+	}
 	const auto skip = _filter
 		? !_filter(history)
 		: ((peer->isBroadcast() && !Data::CanSendAnything(peer))

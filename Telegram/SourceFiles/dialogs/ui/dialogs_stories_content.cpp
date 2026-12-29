@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/story_drafts_box.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_changes.h"
 #include "data/data_document.h"
 #include "data/data_photo.h"
@@ -76,6 +77,12 @@ Content State::next() {
 		Assert(source != nullptr);
 
 		const auto peer = source->peer;
+		if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
+			if (result.total > 0) {
+				--result.total;
+			}
+			continue;
+		}
 		result.elements.push_back(
 			{
 				.id = uint64(peer->id.value),

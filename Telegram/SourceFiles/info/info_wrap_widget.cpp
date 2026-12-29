@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peer_list_box.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/shortcuts.h"
 #include "data/data_changes.h"
 #include "data/data_download_manager.h"
@@ -569,6 +570,9 @@ void WrapWidget::setupTopBarMenuToggle() {
 	} else if (section.type() == Section::Type::Media) {
 		addTopBarMenuButton();
 	} else if (section.type() == Section::Type::Downloads) {
+		if (Core::IsDevOnlyPeerActive()) {
+			return;
+		}
 		auto &manager = Core::App().downloadManager();
 		rpl::merge(
 			rpl::single(false),

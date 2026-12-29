@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_search_controller.h"
 
 #include "apiwrap.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_channel.h"
 #include "data/data_histories.h"
 #include "data/data_messages.h"
@@ -165,12 +166,17 @@ GlobalMediaResult ParseGlobalMediaResult(
 			addType);
 		if (item) {
 			result.offsetPosition = item->position();
-			if (onlyForwardable && !item->allowsForward()) {
+			if ((onlyForwardable && !item->allowsForward())
+				|| (Core::IsDevOnlyPeerActive()
+					&& !Core::IsPeerAllowed(item->history()->peer->id))) {
 				++result.filteredCount;
 			} else {
 				result.messageIds.push_back(item->position());
 			}
 		}
+	}
+	if (Core::IsDevOnlyPeerActive()) {
+		result.fullCount = int(result.messageIds.size());
 	}
 	return result;
 }

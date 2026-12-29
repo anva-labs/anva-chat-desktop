@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_changes.h"
 #include "data/data_group_call.h"
 #include "data/data_histories.h"
@@ -909,6 +910,11 @@ void Instance::handleCallUpdate(
 	if (call.type() == mtpc_phoneCallRequested) {
 		auto &phoneCall = call.c_phoneCallRequested();
 		auto user = session->data().userLoaded(phoneCall.vadmin_id());
+		if (Core::IsDevOnlyPeerActive()
+			&& (!user || !Core::IsPeerAllowed(user->id))) {
+			Core::LogDevOnlyPeerBlocked("Calls::incoming");
+			return;
+		}
 		if (!user) {
 			LOG(("API Error: User not loaded for phoneCallRequested."));
 		} else if (user->isSelf()) {

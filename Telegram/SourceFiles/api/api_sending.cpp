@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "chat_helpers/message_field.h" // ConvertTextTagsToEntities.
 #include "chat_helpers/stickers_dice_pack.h" // DicePacks::kDiceString.
+#include "core/dev_only_peer_filter.h"
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/ephemeral_messages.h"
 #include "data/components/welcome_messages.h"
@@ -716,6 +717,11 @@ void SendExistingDocument(
 		MessageToSend &&message,
 		not_null<DocumentData*> document,
 		std::optional<MsgId> localMessageId) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(message.action.history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Api::SendExistingDocument");
+		return;
+	}
 	const auto inputMedia = [=] {
 		return MTP_inputMediaDocument(
 			MTP_flags(message.action.options.mediaSpoiler
@@ -765,6 +771,11 @@ void SendMusicSelection(
 		MessageToSend &&message,
 		std::vector<MusicSelectionItem> items,
 		Fn<void()> done) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(message.action.history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Api::SendMusicSelection");
+		return;
+	}
 	if (items.empty()) {
 		return;
 	}
@@ -827,6 +838,11 @@ void SendExistingPhoto(
 		MessageToSend &&message,
 		not_null<PhotoData*> photo,
 		std::optional<MsgId> localMessageId) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(message.action.history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Api::SendExistingPhoto");
+		return;
+	}
 	const auto inputMedia = [=] {
 		return MTP_inputMediaPhoto(
 			MTP_flags(0),
@@ -843,6 +859,11 @@ void SendExistingPhoto(
 }
 
 bool SendDice(MessageToSend &message) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(message.action.history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Api::SendDice");
+		return false;
+	}
 	const auto full = QStringView(message.textWithTags.text).trimmed();
 	auto length = 0;
 	if (!Ui::Emoji::Find(full.data(), full.data() + full.size(), &length)
@@ -991,6 +1012,11 @@ bool SendDice(MessageToSend &message) {
 }
 
 void SendLocation(SendAction action, float64 lat, float64 lon) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(action.history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("Api::SendLocation");
+		return;
+	}
 	SendSimpleMedia(
 		action,
 		MTP_inputMediaGeoPoint(
@@ -1395,6 +1421,10 @@ void AddConfirmedLocalPlaceholder(const ConfirmedLocalFile &local) {
 void SendConfirmedFile(
 		not_null<Main::Session*> session,
 		const std::shared_ptr<FilePrepareResult> &file) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(file->to.peer)) {
+		Core::LogDevOnlyPeerBlocked("Api::SendConfirmedFile");
+		return;
+	}
 	const auto welcomeTemplate = file->to.options.welcomeTemplate;
 	if (welcomeTemplate && file->to.replaceMediaOf) {
 		return;

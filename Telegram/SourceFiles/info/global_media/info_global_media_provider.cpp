@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/algorithm.h"
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_document.h"
 #include "data/data_session.h"
 #include "history/history.h"
@@ -334,6 +335,15 @@ void Provider::requestMore(
 		return;
 	}
 
+	if (Core::IsDevOnlyPeerActive()) {
+		list->loaded = true;
+		list->fullCount = int(list->list.size());
+		auto waiters = base::take(list->requestWaiters);
+		for (auto &callback : waiters) {
+			callback();
+		}
+		return;
+	}
 	const auto requestPosition = list->offsetPosition;
 	const auto requestRate = list->offsetRate;
 	const auto cursor = RequestCursor{
@@ -530,6 +540,10 @@ std::vector<Media::ListSection> Provider::fillSections(
 	auto &section = result.back();
 	for (auto i = 0, count = int(_slice.size()); i != count; ++i) {
 		auto position = _slice[i];
+		if (Core::IsDevOnlyPeerActive()
+			&& !Core::IsPeerAllowed(position.fullId.peer)) {
+			continue;
+		}
 		if (auto layout = getLayout(position.fullId, delegate)) {
 			section.addItem(layout);
 		}

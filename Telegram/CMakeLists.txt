@@ -77,6 +77,7 @@ if (DESKTOP_APP_TEST_APPS OR TDESKTOP_BUILD_UPDATE_TESTS)
 endif()
 include(cmake/test_calls_broadcast.cmake)
 include(cmake/test_core_settings.cmake)
+include(cmake/test_dev_only_peer_filter.cmake)
 include(cmake/test_export_formats.cmake)
 include(cmake/test_iv_editor_state.cmake)
 include(cmake/test_iv_editor_table_grid.cmake)
@@ -720,6 +721,8 @@ PRIVATE
     core/credits_amount.cpp
     core/credits_amount.h
     core/deadlock_detector.h
+    core/dev_only_peer_filter.cpp
+    core/dev_only_peer_filter.h
     core/deep_links/deep_links_chats.cpp
     core/deep_links/deep_links_chats.h
     core/deep_links/deep_links_contacts.cpp

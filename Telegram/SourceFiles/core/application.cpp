@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "core/core_screenshot_protection.h"
 #include "core/core_settings.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/core_syntax_highlighting.h"
 #include "core/update_checker.h"
 #include "core/shortcuts.h"
@@ -457,6 +458,8 @@ void Application::run() {
 	}, _lifetime);
 
 	DEBUG_LOG(("Application Info: window created..."));
+
+	Core::LogDevOnlyPeerStartupStatus();
 
 	startDomain();
 	startTray();

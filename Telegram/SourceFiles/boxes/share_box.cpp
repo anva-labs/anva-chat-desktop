@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/share_message_phrase_factory.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/ui_integration.h"
 #include "data/business/data_shortcut_messages.h"
 #include "data/data_changes.h"
@@ -998,7 +999,8 @@ ShareBox::Inner::Inner(
 
 	const auto self = _descriptor.session->user();
 	const auto selfHistory = self->owner().history(self);
-	if (_descriptor.filterCallback(selfHistory)) {
+	if ((!Core::IsDevOnlyPeerActive() || Core::IsPeerAllowed(self->id))
+		&& _descriptor.filterCallback(selfHistory)) {
 		_defaultChatsIndexed->addToEnd(selfHistory);
 	}
 	const auto addList = [&](not_null<Dialogs::IndexedList*> list) {
@@ -1976,6 +1978,10 @@ void ShareBox::Inner::peopleReceived(
 		for (const auto &data : list) {
 			if (const auto peer = _descriptor.session->data().peerLoaded(
 					peerFromMTP(data))) {
+				if (Core::IsDevOnlyPeerActive()
+					&& !Core::IsPeerAllowed(peer->id)) {
+					continue;
+				}
 				const auto history = _descriptor.session->data().history(
 					peer);
 				if (!history->asForum()
@@ -2105,6 +2111,21 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		const auto existingIds = history->owner().itemsToIds(items);
 		if (existingIds.empty() || result.empty()) {
 			return;
+		}
+		if (Core::IsDevOnlyPeerActive()) {
+			if (!Core::IsPeerAllowed(history->peer->id)
+				|| ranges::any_of(items, [](not_null<HistoryItem*> item) {
+					return !Core::IsPeerAllowed(item->history()->peer->id);
+				})) {
+				Core::LogDevOnlyPeerBlocked("ShareBox::forward_source");
+				return;
+			}
+			if (ranges::any_of(result, [](not_null<Data::Thread*> thread) {
+				return !Core::IsPeerAllowed(thread->peer()->id);
+			})) {
+				Core::LogDevOnlyPeerBlocked("ShareBox::forward_dest");
+				return;
+			}
 		}
 		if (HistoryView::Controls::HasRichPage(items)) {
 			forwardOptions = HistoryView::Controls::NormalizeForwardOptions(
@@ -2290,7 +2311,7 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 						MTP_long(starsPaid),
 						Api::SuggestToMTP(options.suggest));
 				};
-				histories.sendPreparedMessage(
+				const auto sentId = histories.sendPreparedMessage(
 					threadHistory,
 					FullReplyTo{ .topicRootId = topicRootId },
 					uint64(0),
@@ -2307,6 +2328,9 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 						finish(true);
 					},
 					requestFail);
+				if (Core::IsDevOnlyPeerActive() && !sentId) {
+					finish(false);
+				}
 			}
 		}
 	};

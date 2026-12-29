@@ -46,6 +46,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/emoji_pack_source.h"
 #include "chat_helpers/emoji_suggestions_widget.h"
 #include "chat_helpers/field_autocomplete.h"
+#include "core/dev_only_peer_filter.h"
 #include "chat_helpers/message_field.h"
 #include "chat_helpers/rich_paste_toast.h"
 #include "chat_helpers/tabbed_panel.h"
@@ -2281,6 +2282,13 @@ void HistoryWidget::updateInlineBotQuery() {
 }
 
 void HistoryWidget::applyInlineBotQuery(UserData *bot, const QString &query) {
+	if (Core::IsDevOnlyPeerActive()
+		&& bot
+		&& !Core::IsPeerAllowed(bot->id)) {
+		Core::LogDevOnlyPeerBlocked("HistoryWidget::inlineBotQuery");
+		clearInlineBot();
+		return;
+	}
 	if (bot) {
 		if (_inlineBot != bot) {
 			_inlineBot = bot;

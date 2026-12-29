@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_main_list.h"
 
+#include "core/dev_only_peer_filter.h"
 #include "data/data_changes.h"
 #include "data/data_chat_filters.h"
 #include "data/data_session.h"
@@ -64,6 +65,9 @@ void MainList::setAllAreMuted(bool allAreMuted) {
 }
 
 void MainList::setCloudListSize(int size) {
+	if (Core::IsDevOnlyPeerActive()) {
+		return;
+	}
 	if (_cloudListSize == size) {
 		return;
 	}
@@ -169,6 +173,9 @@ void MainList::unreadEntryChanged(
 }
 
 void MainList::updateCloudUnread(const MTPDdialogFolder &data) {
+	if (Core::IsDevOnlyPeerActive()) {
+		return;
+	}
 	const auto notifier = unreadStateChangeNotifier(!loaded());
 
 	_cloudUnreadState.messages = data.vunread_muted_messages_count().v

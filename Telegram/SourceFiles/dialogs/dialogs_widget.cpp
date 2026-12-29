@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/message_field.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/shortcuts.h"
 #include "core/update_checker.h"
 #include "data/components/recent_peers.h"
@@ -1036,7 +1037,15 @@ void Widget::chosenRow(const ChosenRow &row) {
 		if (row.userpicClick) {
 			const auto list = Data::StorySourcesList::Hidden;
 			const auto &sources = session().data().stories().sources(list);
-			if (!sources.empty()) {
+			if (Core::IsDevOnlyPeerActive()) {
+				const auto i = ranges::find_if(sources, [](const auto &info) {
+					return Core::IsPeerAllowed(info.id);
+				});
+				if (i != end(sources)) {
+					controller()->openPeerStories(i->id, list);
+					return;
+				}
+			} else if (!sources.empty()) {
 				controller()->openPeerStories(sources.front().id, list);
 				return;
 			}
@@ -2272,6 +2281,10 @@ void Widget::closeSuggestions() {
 }
 
 void Widget::openBotMainApp(not_null<UserData*> bot) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(bot->id)) {
+		Core::LogDevOnlyPeerBlocked("openBotMainApp");
+		return;
+	}
 	session().attachWebView().open({
 		.bot = bot,
 		.context = {

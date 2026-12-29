@@ -9,6 +9,7 @@
 #include "apiwrap.h"
 #include "base/unique_qptr.h"
 #include "chat_helpers/share_message_phrase_factory.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/components/top_peers.h"
 #include "data/data_folder.h"
 #include "data/data_peer.h"
@@ -47,6 +48,9 @@ constexpr auto kMaxPeers = 5;
 		return int(result.size()) >= kMaxPeers;
 	};
 	const auto add = [&](not_null<PeerData*> peer) {
+		if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
+			return;
+		}
 		if (full() || ranges::contains(result, peer)) {
 			return;
 		}
@@ -96,6 +100,9 @@ void ShowTopPeersSelector(
 		QPoint globalPos) {
 	const auto session = &show->session();
 	const auto peers = CollectPeers(session);
+	if (Core::IsDevOnlyPeerActive() && peers.empty()) {
+		return;
+	}
 	auto thumbnails = std::vector<std::shared_ptr<Ui::DynamicImage>>();
 	thumbnails.reserve(peers.size());
 	for (const auto &peer : peers) {

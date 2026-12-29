@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "apiwrap.h"
 #include "base/unixtime.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_changes.h"
 #include "data/data_peer.h"
 #include "data/data_peer_id.h"
@@ -73,6 +74,10 @@ bool BlockedPeers::Slice::operator!=(const BlockedPeers::Slice &other) const {
 }
 
 void BlockedPeers::block(not_null<PeerData*> peer) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
+		Core::LogDevOnlyPeerBlocked("BlockedPeers::block");
+		return;
+	}
 	if (peer->isBlocked()) {
 		_session->changes().peerUpdated(
 			peer,
@@ -117,6 +122,13 @@ void BlockedPeers::unblock(
 		not_null<PeerData*> peer,
 		Fn<void(bool success)> done,
 		bool force) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(peer->id)) {
+		Core::LogDevOnlyPeerBlocked("BlockedPeers::unblock");
+		if (done) {
+			done(false);
+		}
+		return;
+	}
 	if (!force && !peer->isBlocked()) {
 		_session->changes().peerUpdated(
 			peer,

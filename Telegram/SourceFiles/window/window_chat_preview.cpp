@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_chat_preview.h"
 
+#include "core/dev_only_peer_filter.h"
 #include "data/data_channel.h"
 #include "data/data_forum_topic.h"
 #include "data/data_histories.h"
@@ -28,6 +29,11 @@ constexpr auto kChatPreviewDelay = crl::time(1000);
 
 [[nodiscard]] bool SkipChatPreviewFor(Dialogs::Key key) {
 	const auto peer = key.peer();
+	if (Core::IsDevOnlyPeerActive()
+		&& (!peer || !Core::IsPeerAllowed(peer->id))) {
+		Core::LogDevOnlyPeerBlocked("chat_preview");
+		return true;
+	}
 	const auto channel = peer ? peer->asChannel() : nullptr;
 	return channel && channel->isCommunity();
 }

@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/group/calls_group_invite_controller.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_group_call.h"
@@ -803,6 +804,10 @@ void ClearCallsBox(
 
 	const auto api = &window->session().api();
 	const auto sendRequest = [=](bool revoke, auto self) -> void {
+		if (Core::IsDevOnlyPeerActive()) {
+			Core::LogDevOnlyPeerBlocked("ClearCallsBox::deleteHistory");
+			return;
+		}
 		using Flag = MTPmessages_DeletePhoneCallHistory::Flag;
 		api->request(MTPmessages_DeletePhoneCallHistory(
 			MTP_flags(revoke ? Flag::f_revoke : Flag(0))
@@ -877,6 +882,10 @@ void ClearCallsBox(
 void ShowCallsBox(
 		not_null<::Window::SessionController*> window,
 		bool highlightStartCall) {
+	if (Core::IsDevOnlyPeerActive()) {
+		Core::LogDevOnlyPeerBlocked("ShowCallsBox");
+		return;
+	}
 	class CallsDelegate final : public PeerListContentDelegateSimple {
 	public:
 		void showDescriptionIn(not_null<PeerListContent*> content) {

@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "chat_helpers/message_field.h"
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "core/version.h"
 #include "data/notify/data_notify_settings.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -346,6 +347,11 @@ bool System::skipSentNotification(
 System::SkipState System::skipNotification(
 		Data::ItemNotification notification) const {
 	const auto item = notification.item;
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(item->history()->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("notifications_schedule");
+		return { SkipState::Skip };
+	}
 	const auto type = notification.type;
 	const auto messageType = (type == Data::ItemNotificationType::Message);
 	const auto thread = item->maybeNotificationThread();
@@ -1496,6 +1502,12 @@ QString Manager::accountNameSeparator() {
 void Manager::notificationActivated(
 		NotificationId id,
 		ActivateOptions &&options) {
+	if (Core::IsDevOnlyPeerActive()
+		&& id.contextId.peerId
+		&& !Core::IsPeerAllowed(id.contextId.peerId)) {
+		Core::LogDevOnlyPeerBlocked("notifications_activate");
+		return;
+	}
 	onBeforeNotificationActivated(id);
 	if (const auto session = system()->findSession(id.contextId.sessionId)) {
 		const auto history = session->data().history(
@@ -1562,6 +1574,11 @@ Window::SessionController *Manager::openNotificationMessage(
 		not_null<History*> history,
 		MsgId messageId,
 		bool openSeparated) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(history->peer->id)) {
+		Core::LogDevOnlyPeerBlocked("notifications_open");
+		return nullptr;
+	}
 	if (Core::App().passcodeLocked()) {
 		const auto window = history->session().tryResolveWindow();
 		if (window) {
@@ -1654,6 +1671,11 @@ void Manager::notificationReplied(
 		|| Core::App().passcodeLocked()) {
 		return;
 	}
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(id.contextId.peerId)) {
+		Core::LogDevOnlyPeerBlocked("notifications_reply");
+		return;
+	}
 
 	const auto session = system()->findSession(id.contextId.sessionId);
 	if (!session) {
@@ -1695,6 +1717,11 @@ void Manager::notificationActionActivated(
 		NotificationId id,
 		const QString &actionId) {
 	if (Core::App().passcodeLocked()) {
+		return;
+	} else if (Core::IsDevOnlyPeerActive()
+		&& id.contextId.peerId
+		&& !Core::IsPeerAllowed(id.contextId.peerId)) {
+		Core::LogDevOnlyPeerBlocked("notifications_action");
 		return;
 	} else if (actionId == u"markAsRead"_q) {
 		notificationReplied(id, {});

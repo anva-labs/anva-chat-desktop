@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peer_list_controllers.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_changes.h"
 #include "data/data_peer_values.h" // Data::AmPremiumValue.
 #include "data/data_session.h"
@@ -385,6 +386,11 @@ void BlockedBoxController::rowClicked(not_null<PeerListRow*> row) {
 
 void BlockedBoxController::rowRightActionClicked(
 		not_null<PeerListRow*> row) {
+	if (Core::IsDevOnlyPeerActive()
+		&& !Core::IsPeerAllowed(row->peer()->id)) {
+		Core::LogDevOnlyPeerBlocked("BlockedBox::unblock");
+		return;
+	}
 	session().api().blockedPeers().unblock(row->peer());
 }
 
@@ -396,6 +402,9 @@ void BlockedBoxController::applySlice(
 
 	_offset += slice.list.size();
 	for (const auto &item : slice.list) {
+		if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(item.id)) {
+			continue;
+		}
 		if (const auto peer = session().data().peerLoaded(item.id)) {
 			appendRow(peer);
 			peer->setIsBlocked(true);
@@ -408,6 +417,9 @@ void BlockedBoxController::applySlice(
 }
 
 void BlockedBoxController::handleBlockedEvent(not_null<PeerData*> user) {
+	if (Core::IsDevOnlyPeerActive() && !Core::IsPeerAllowed(user->id)) {
+		return;
+	}
 	if (user->isBlocked()) {
 		if (prependRow(user)) {
 			delegate()->peerListRefreshRows();

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "boxes/peer_list_controllers.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -306,6 +307,11 @@ void ContactsListController::deleteSelected() {
 	for (const auto id : _selected) {
 		if (const auto row = delegate()->peerListFindRow(id)) {
 			if (const auto user = row->peer()->asUser()) {
+				if (Core::IsDevOnlyPeerActive()
+					&& !Core::IsPeerAllowed(user->id)) {
+					Core::LogDevOnlyPeerBlocked("ContactsList::deleteSelected");
+					continue;
+				}
 				users.push_back(user);
 			}
 		}
@@ -326,6 +332,11 @@ void ContactsListController::deleteSelected() {
 		auto inputs = QVector<MTPInputUser>();
 		inputs.reserve(users.size());
 		for (const auto &user : users) {
+			if (Core::IsDevOnlyPeerActive()
+				&& !Core::IsPeerAllowed(user->id)) {
+				Core::LogDevOnlyPeerBlocked("ContactsList::deleteContacts");
+				return;
+			}
 			inputs.push_back(user->inputUser());
 		}
 		const auto api = &session().api();

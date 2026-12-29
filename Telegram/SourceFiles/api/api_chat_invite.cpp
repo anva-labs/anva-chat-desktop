@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "boxes/premium_limits_box.h"
 #include "core/application.h"
+#include "core/dev_only_peer_filter.h"
 #include "data/components/credits.h"
 #include "data/data_channel.h"
 #include "data/data_file_origin.h"
@@ -117,6 +118,10 @@ void SubmitChatInvite(
 		not_null<Main::Session*> session,
 		const QString &hash,
 		bool isGroup) {
+	if (Core::IsDevOnlyPeerActive()) {
+		Core::LogDevOnlyPeerBlocked("SubmitChatInvite");
+		return;
+	}
 	session->api().request(MTPmessages_ImportChatInvite(
 		MTP_string(hash)
 	)).done([=](const MTPmessages_ChatInviteJoinResult &result) {
@@ -671,6 +676,13 @@ void CheckChatInvite(
 		const QString &hash,
 		ChannelData *invitePeekChannel,
 		Fn<void()> loaded) {
+	if (Core::IsDevOnlyPeerActive()) {
+		if (loaded) {
+			loaded();
+		}
+		Core::LogDevOnlyPeerBlocked("CheckChatInvite");
+		return;
+	}
 	const auto session = &controller->session();
 	const auto weak = base::make_weak(controller);
 	session->api().checkChatInvite(hash, [=](const MTPChatInvite &result) {
