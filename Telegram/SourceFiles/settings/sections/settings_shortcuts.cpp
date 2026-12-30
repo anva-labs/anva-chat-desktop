@@ -68,6 +68,7 @@ struct Labeled {
 		{ C::ReopenClosedWindow, tr::lng_shortcuts_reopen_closed_window() },
 		separator,
 		{ C::Search, tr::lng_shortcuts_search() },
+		{ C::NewBotThread, tr::lng_bot_new_chat() },
 		separator,
 		{ C::ChatPrevious, tr::lng_shortcuts_chat_previous() },
 		{ C::ChatNext, tr::lng_shortcuts_chat_next() },

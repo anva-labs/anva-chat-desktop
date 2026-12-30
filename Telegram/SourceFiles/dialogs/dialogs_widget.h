@@ -116,6 +116,7 @@ public:
 	[[nodiscard]] bool searchHasFocus() const;
 
 	[[nodiscard]] Data::Forum *openedForum() const;
+	[[nodiscard]] Data::Forum *focusedForum() const;
 
 	void jumpToTop(bool belowPinned = false);
 	void checkActivation();
