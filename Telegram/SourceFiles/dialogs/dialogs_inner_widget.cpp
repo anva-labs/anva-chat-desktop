@@ -5469,7 +5469,7 @@ void InnerWidget::searchReceived(
 		}
 	}
 	if (Core::IsDevOnlyPeerActive()) {
-		fullCount = int(results.size());
+		fullCount = int((toPreview ? _previewResults : _searchResults).size());
 	}
 	if (type.migrated) {
 		_searchedMigratedCount = fullCount;
