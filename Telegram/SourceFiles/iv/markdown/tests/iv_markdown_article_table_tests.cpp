@@ -206,6 +206,115 @@ void ExpectTableCase(
 	return expect.result();
 }
 
+[[nodiscard]] QString PartialMultiCellAndEmpty() {
+	auto article = Article();
+	auto &blocks = article.blocks;
+	blocks.resize(3);
+	SetLeaf(blocks[0].leaf, u"Before"_q);
+	blocks[0].textRect = QRect(0, 0, 100, 20);
+	auto &table = blocks[1];
+	table.kind = PreparedBlockKind::Table;
+	table.editBlock = PreparedEditBlockSource{ .path = RootPath(1) };
+	table.tableColumnWidths = { 40, 40, 40 };
+	SetLeaf(table.leaf, u"Caption"_q);
+	table.textRect = QRect(0, 30, 100, 20);
+	table.tableRows.resize(2);
+	AddCell(table.tableRows[0], u"Alpha"_q, 0);
+	AddCell(table.tableRows[0], QString(), 1);
+	AddCell(table.tableRows[0], u"Gamma"_q, 2);
+	AddCell(table.tableRows[1], u"One"_q, 0);
+	AddCell(table.tableRows[1], u"Two"_q, 1);
+	AddCell(table.tableRows[1], u"Three"_q, 2);
+	SetLeaf(blocks[2].leaf, u"After"_q);
+	blocks[2].textRect = QRect(0, 200, 100, 20);
+	CollectSelectableSegments(&article.blocks, &article.segments);
+	const auto &segments = article.segments;
+	auto expect = Expect();
+	if (!expect.number(u"segments"_q, int(segments.size()), 10)) {
+		return expect.result();
+	}
+	expect.copy(
+		u"single cell partial"_q,
+		TextForSelectedSegments(segments, { { 3, 1 }, { 3, 4 } }, nullptr),
+		u"lph"_q,
+		{},
+		{});
+	expect.copy(
+		u"across empty cell"_q,
+		TextForSelectedSegments(segments, { { 3, 3 }, { 5, 2 } }, nullptr),
+		u"ha\t\tGa"_q,
+		{},
+		{});
+	expect.copy(
+		u"partial multi row"_q,
+		TextForSelectedSegments(segments, { { 5, 2 }, { 7, 2 } }, nullptr),
+		u"mma\nOne\tTw"_q,
+		{},
+		{});
+	expect.copy(
+		u"before into table"_q,
+		TextForSelectedSegments(segments, { { 0, 2 }, { 6, 2 } }, nullptr),
+		u"fore\nCaption\nAlpha\t\tGamma\nOn"_q,
+		{},
+		{});
+	expect.copy(
+		u"table out to after"_q,
+		TextForSelectedSegments(segments, { { 7, 1 }, { 9, 2 } }, nullptr),
+		u"wo\tThree\nAf"_q,
+		{},
+		{});
+	expect.copy(
+		u"partial caption into table"_q,
+		TextForSelectedSegments(segments, { { 1, 3 }, { 5, 3 } }, nullptr),
+		u"tion\nAlpha\t\tGam"_q,
+		{},
+		{});
+	expect.copy(
+		u"partial caption through whole table to after"_q,
+		TextForSelectedSegments(segments, { { 1, 3 }, { 9, 2 } }, nullptr),
+		u"tion\nAlpha\t\tGamma\nOne\tTwo\tThree\nAf"_q,
+		{},
+		{});
+	return expect.result();
+}
+
+[[nodiscard]] QString PartialColspanCopy() {
+	auto article = Article();
+	auto &table = article.blocks.emplace_back();
+	table.kind = PreparedBlockKind::Table;
+	table.editBlock = PreparedEditBlockSource{ .path = RootPath(0) };
+	table.tableColumnWidths = { 40, 40, 40 };
+	table.tableRows.resize(2);
+	auto &wide = table.tableRows[0].cells.emplace_back();
+	SetLeaf(wide.leaf, u"Wide"_q);
+	wide.column = 0;
+	wide.colspan = 2;
+	wide.rowspan = 1;
+	AddCell(table.tableRows[0], u"Right"_q, 2);
+	AddCell(table.tableRows[1], u"Left"_q, 0);
+	AddCell(table.tableRows[1], u"Mid"_q, 1);
+	AddCell(table.tableRows[1], u"End"_q, 2);
+	CollectSelectableSegments(&article.blocks, &article.segments);
+	const auto &segments = article.segments;
+	auto expect = Expect();
+	if (!expect.number(u"segments"_q, int(segments.size()), 6)) {
+		return expect.result();
+	}
+	expect.copy(
+		u"colspan single cell"_q,
+		TextForSelectedSegments(segments, { { 1, 1 }, { 1, 3 } }, nullptr),
+		u"id"_q,
+		{},
+		{});
+	expect.copy(
+		u"colspan and next row cell"_q,
+		TextForSelectedSegments(segments, { { 1, 0 }, { 3, 4 } }, nullptr),
+		u"Wide\tRight\nLeft"_q,
+		{},
+		{});
+	return expect.result();
+}
+
 } // namespace
 
 std::vector<Check> TableChecks() {
@@ -222,17 +331,46 @@ std::vector<Check> TableChecks() {
 					{ 5, TextSelection(0, 1) },
 					{ 6, TextSelection(0, 2) },
 				},
-				.copy = u"A\nB\nC\nAf"_q,
+				.copy = u"A\nB\tC\nAf"_q,
 			} }),
 		},
 		{
-			u"table.two-cells-whole-table"_q,
-			TableCheck({ {
-				.selection = { { 3, 0 }, { 5, 1 } },
-				.ends = Ends(3, 5),
-				.whole = true,
-				.copy = kTableText,
-			} }),
+			u"table.multi-cell-partial"_q,
+			TableCheck({
+				{
+					.selection = { { 3, 0 }, { 5, 1 } },
+					.ends = Ends(3, 5),
+					.whole = false,
+					.ranges = {
+						{ 3, TextSelection(0, 1) },
+						{ 4, TextSelection(0, 1) },
+						{ 5, TextSelection(0, 1) },
+					},
+					.copy = u"A\nB\tC"_q,
+				},
+				{
+					.selection = { { 4, 0 }, { 5, 1 } },
+					.ends = Ends(4, 5),
+					.whole = false,
+					.ranges = {
+						{ 3, std::nullopt },
+						{ 4, TextSelection(0, 1) },
+						{ 5, TextSelection(0, 1) },
+					},
+					.copy = u"B\tC"_q,
+				},
+				{
+					.selection = { { 3, 0 }, { 4, 1 } },
+					.ends = Ends(3, 4),
+					.whole = false,
+					.ranges = {
+						{ 3, TextSelection(0, 1) },
+						{ 4, TextSelection(0, 1) },
+						{ 5, std::nullopt },
+					},
+					.copy = u"A\nB"_q,
+				},
+			}),
 		},
 		{
 			u"table.single-cell-direct"_q,
@@ -324,6 +462,8 @@ std::vector<Check> TableChecks() {
 			}),
 		},
 		{ u"table.caption-edge-cases"_q, CaptionEdgeCases },
+		{ u"table.partial-multi-cell-and-empty"_q, PartialMultiCellAndEmpty },
+		{ u"table.partial-colspan-copy"_q, PartialColspanCopy },
 		{ u"media.photo-caption-once"_q, PhotoCaptionOnce },
 	};
 }
