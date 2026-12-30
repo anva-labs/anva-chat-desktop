@@ -580,6 +580,30 @@ std::optional<MarkdownArticleLeafPoint> LeafPointForDisplay(
 		code ? VisibleCodeSize(text->text) : int64(text->text.size()));
 }
 
+std::optional<MarkdownArticleLeafPoint> LeafPointForSlice(
+		const QuoteLeafLookup &leaf,
+		const PreparedEditLeafSource &source,
+		int offset,
+		MarkdownArticleTextEdge edge) {
+	const auto segment = leaf.segment;
+	if (!leaf.content || !segment || !segment->isTextLeaf()) {
+		return std::nullopt;
+	}
+	const auto &modifications = segment->leaf->modifications();
+	const auto shifted = !modifications.empty()
+		&& (modifications.front().position < SegmentLength(*segment));
+	if (leaf.content->editMode
+		|| (segment->kind != SelectableSegmentKind::CodeBlock
+			&& leaf.content->linkSplices.empty()
+			&& !shifted)) {
+		return MarkdownArticleLeafPoint{
+			.leaf = source,
+			.position = offset,
+		};
+	}
+	return LeafPointForDisplay(leaf, source, offset, edge);
+}
+
 int GroupedCaptionSegment(
 		const std::vector<SelectableSegment> &segments,
 		int segmentIndex) {

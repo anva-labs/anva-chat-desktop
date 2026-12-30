@@ -1351,6 +1351,17 @@ struct TableRichFixture {
 	return nullptr;
 }
 
+void SetMapCopyText(
+		std::vector<LaidOutBlock> *blocks,
+		const QString &copyText) {
+	for (auto &block : *blocks) {
+		if (block.kind == PreparedBlockKind::Map) {
+			block.copyText = copyText;
+		}
+		SetMapCopyText(&block.children, copyText);
+	}
+}
+
 [[nodiscard]] QString PreparedCodeEmbedPhotoCases() {
 	using Kind = RichPage::BlockKind;
 	auto expect = Expect();
@@ -1365,26 +1376,11 @@ struct TableRichFixture {
 			[&](
 					const PreparedEditLeafSource &source,
 					MarkdownArticleSelectionPosition position,
-					MarkdownArticleTextEdge edge)
-			-> std::optional<MarkdownArticleLeafPoint> {
-				const auto segment = FindSegment(&segments, position.segment);
-				const auto &modifications = segment->leaf->modifications();
-				const auto shifted = !modifications.empty()
-					&& (modifications.front().position
-						< SegmentLength(*segment));
-				if (run.content.editMode
-					|| (segment->kind != SelectableSegmentKind::CodeBlock
-						&& run.content.linkSplices.empty()
-						&& !shifted)) {
-					return MarkdownArticleLeafPoint{
-						.leaf = source,
-						.position = position.offset,
-					};
-				}
-				return LeafPointForDisplay(
+					MarkdownArticleTextEdge edge) {
+				return LeafPointForSlice(
 					{
 						.content = &run.content,
-						.segment = segment,
+						.segment = FindSegment(&segments, position.segment),
 						.block = FindPreparedLeafInBlocks(
 							run.content.blocks.blocks,
 							source),
@@ -1530,17 +1526,170 @@ struct TableRichFixture {
 					.text = u"sun"_q,
 					.entities = { EntityInText(EntityType::Bold, 0, 3) },
 				} });
-			const auto photoAndCaption = MarkdownArticleSelection{ { 1, 0 }, { 2, 4 } };
-			const auto photoRich = slicePrepared(*run, segments, photoAndCaption);
-			if (expect.number(u"photo and caption blocks"_q, int(photoRich.size()), 1)) {
+			const auto checkPhoto = [&](
+					const QString &name,
+					MarkdownArticleSelection selection,
+					const QString &expectedPlain,
+					const EntitiesInText &expectedEntities,
+					const QString &expectedCaption) {
+				expect.copy(
+					name + u" plain"_q,
+					TextForSelectedSegments(segments, selection, nullptr),
+					expectedPlain,
+					expectedEntities,
+					{});
+				const auto rich = slicePrepared(*run, segments, selection);
+				if (expect.number(name + u" blocks"_q, int(rich.size()), 1)) {
+					expect.number(
+						name + u" kind"_q,
+						int(rich[0].kind),
+						int(Kind::Photo));
+					expect.text(
+						name + u" caption"_q,
+						rich[0].caption.text.text,
+						expectedCaption);
+				}
+			};
+			checkPhoto(
+				u"photo partial forward"_q,
+				{ { 1, 0 }, { 2, 4 } },
+				u"Photo\nNice"_q,
+				{},
+				u"Nice"_q);
+			checkPhoto(
+				u"photo partial reversed"_q,
+				{ { 2, 4 }, { 1, 0 } },
+				u"Photo\nNice"_q,
+				{},
+				u"Nice"_q);
+			checkPhoto(
+				u"photo zero caption forward"_q,
+				{ { 1, 0 }, { 2, 0 } },
+				u"Photo"_q,
+				{},
+				QString());
+			checkPhoto(
+				u"photo zero caption reversed"_q,
+				{ { 2, 0 }, { 1, 0 } },
+				u"Photo"_q,
+				{},
+				QString());
+			checkPhoto(
+				u"photo only"_q,
+				{ { 1, 0 }, { 1, 1 } },
+				u"Photo"_q,
+				{},
+				QString());
+			checkPhoto(
+				u"photo full caption"_q,
+				{ { 1, 0 }, { 2, 11 } },
+				u"Photo\nNice sunset"_q,
+				{ EntityInText(EntityType::Bold, 11, 6) },
+				u"Nice sunset"_q);
+			expect.copy(
+				u"photo context copy"_q,
+				TextForSegment(segments[1]),
+				u"Photo\nNice sunset"_q,
+				{ EntityInText(EntityType::Bold, 11, 6) },
+				{});
+		}
+	}
+	{
+		auto map = RichPage::Block();
+		map.kind = Kind::Map;
+		map.latitude = 37.7749;
+		map.longitude = -122.4194;
+		map.zoom = 14;
+		map.accessHash = 99;
+		map.width = 240;
+		map.height = 160;
+		map.caption.text = {
+			.text = u"Bay bridge"_q,
+			.entities = { EntityInText(EntityType::Bold, 4, 6) },
+		};
+		auto list = RichPage::Block();
+		list.kind = Kind::List;
+		list.listItems.push_back({
+			.text = { .text = tr::marked(u"Item"_q) },
+			.blocks = { std::move(map) },
+		});
+		const auto page = MakePage({ std::move(list) });
+		if (auto run = LayoutFresh(expect, u"nested map"_q, page, 400)) {
+			const auto mapLabel = u"https://maps.google.com/?q=37.7749,-122.4194"_q;
+			SetMapCopyText(&run->blocks, mapLabel);
+			auto segments = std::vector<SelectableSegment>();
+			CollectSelectableSegments(&run->blocks, &segments);
+			if (expect.number(u"map segments"_q, int(segments.size()), 3)) {
 				expect.number(
-					u"photo kind"_q,
-					int(photoRich[0].kind),
-					int(Kind::Photo));
-				expect.text(
-					u"photo caption"_q,
-					photoRich[0].caption.text.text,
-					u"Nice"_q);
+					u"map caption parent"_q,
+					segments[2].parentSegmentIndex,
+					1);
+				const auto captionOnly = MarkdownArticleSelection{
+					{ 2, 4 },
+					{ 2, 10 },
+				};
+				expect.copy(
+					u"map caption only plain"_q,
+					TextForSelectedSegments(segments, captionOnly, nullptr),
+					u"bridge"_q,
+					{ EntityInText(EntityType::Bold, 0, 6) },
+					{});
+				ExpectBlocks(
+					expect,
+					u"map caption only rich"_q,
+					slicePrepared(*run, segments, captionOnly),
+					{ {
+						.kind = Kind::Paragraph,
+						.text = u"bridge"_q,
+						.entities = { EntityInText(EntityType::Bold, 0, 6) },
+					} });
+				const auto checkMap = [&](
+						const QString &name,
+						MarkdownArticleSelection selection,
+						const QString &expectedPlain,
+						const QString &expectedCaption) {
+					expect.copy(
+						name + u" plain"_q,
+						TextForSelectedSegments(segments, selection, nullptr),
+						expectedPlain,
+						{},
+						{});
+					const auto rich = slicePrepared(*run, segments, selection);
+					if (expect.number(
+							name + u" blocks"_q,
+							int(rich.size()),
+							1)) {
+						expect.number(
+							name + u" kind"_q,
+							int(rich[0].kind),
+							int(Kind::Map));
+						expect.text(
+							name + u" caption"_q,
+							rich[0].caption.text.text,
+							expectedCaption);
+					}
+				};
+				checkMap(
+					u"map partial forward"_q,
+					{ { 1, 0 }, { 2, 3 } },
+					mapLabel + u"\nBay"_q,
+					u"Bay"_q);
+				checkMap(
+					u"map partial reversed"_q,
+					{ { 2, 3 }, { 1, 0 } },
+					mapLabel + u"\nBay"_q,
+					u"Bay"_q);
+				checkMap(
+					u"map zero caption"_q,
+					{ { 1, 0 }, { 2, 0 } },
+					mapLabel,
+					QString());
+				expect.copy(
+					u"map context copy"_q,
+					TextForSegment(segments[1]),
+					mapLabel + u"\nBay bridge"_q,
+					{ EntityInText(EntityType::Bold, mapLabel.size() + 5, 6) },
+					{});
 			}
 		}
 	}

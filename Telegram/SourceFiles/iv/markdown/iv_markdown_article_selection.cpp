@@ -300,20 +300,27 @@ void RefreshBlockSegmentRect(
 	return result;
 }
 
-[[nodiscard]] TextForMimeData CopyTextForSingleMediaBlock(
+[[nodiscard]] QString MediaBlockCopyLabel(
 		const LaidOutBlock &block,
 		const QString &fallback = QString()) {
 	const auto selectionData = block.mediaBlock
 		? block.mediaBlock->selectionData()
 		: MediaBlockSelectionData();
-	const auto label = !selectionData.copyText.isEmpty()
+	return !selectionData.copyText.isEmpty()
 		? selectionData.copyText
 		: !block.copyText.isEmpty()
 		? block.copyText
 		: !block.labelText.isEmpty()
 		? block.labelText
 		: fallback;
-	return CopyTextForMediaBlock(label, block.leaf);
+}
+
+[[nodiscard]] TextForMimeData CopyTextForSingleMediaBlock(
+		const LaidOutBlock &block,
+		const QString &fallback = QString()) {
+	return CopyTextForMediaBlock(
+		MediaBlockCopyLabel(block, fallback),
+		block.leaf);
 }
 
 [[nodiscard]] TextForMimeData CopyTextForPhotoBlock(const LaidOutBlock &block) {
@@ -325,6 +332,32 @@ void RefreshBlockSegmentRect(
 	return CopyTextForMediaBlock(
 		block.labelText.isEmpty() ? block.copyText : block.labelText,
 		block.leaf);
+}
+
+[[nodiscard]] TextForMimeData CopyTextForMediaLabel(
+		const SelectableSegment &segment) {
+	if (!segment.block) {
+		return TextForMimeData();
+	}
+	auto label = QString();
+	switch (segment.kind) {
+	case SelectableSegmentKind::Photo:
+		label = MediaBlockCopyLabel(*segment.block, kPhotoCopyLabel);
+		break;
+	case SelectableSegmentKind::Media:
+		label = MediaBlockCopyLabel(*segment.block);
+		break;
+	case SelectableSegmentKind::Placeholder:
+		label = segment.block->labelText.isEmpty()
+			? segment.block->copyText
+			: segment.block->labelText;
+		break;
+	default:
+		return TextForMimeData();
+	}
+	return label.isEmpty()
+		? TextForMimeData()
+		: TextForMimeData::Simple(std::move(label));
 }
 
 [[nodiscard]] TextForMimeData CopyTextForButtonRowBlock(
@@ -1356,21 +1389,34 @@ enum class ContainerSlicePosition {
 			&captionTrimmed)) {
 		return {};
 	}
-	const auto captionOnlyMedia = start
+	const auto startSegment = start
+		? FindSegment(&ctx.segments, start->segmentIndex)
+		: nullptr;
+	const auto captionOnlyMedia = startSegment
+		&& (startSegment->parentSegmentIndex >= 0)
 		&& (depth == int(start->steps.size()))
 		&& start->trimLeaf
-		&& (start->trimLeaf->kind == PreparedEditLeafKind::BlockCaption)
-		&& (origBlock.kind == RichPage::BlockKind::Photo
-			|| origBlock.kind == RichPage::BlockKind::Video
-			|| origBlock.kind == RichPage::BlockKind::GroupedMedia
-			|| origBlock.kind == RichPage::BlockKind::Audio
-			|| origBlock.kind == RichPage::BlockKind::File);
+		&& (start->trimLeaf->kind == PreparedEditLeafKind::BlockCaption);
 	if (captionOnlyMedia) {
 		if ((captionTrimmed.startTrimmed || captionTrimmed.endTrimmed)
 			&& copy.caption.text.text.isEmpty()) {
 			return {};
 		}
 		return { MakeRichParagraphBlock(std::move(copy.caption)) };
+	}
+	const auto endSegment = end
+		? FindSegment(&ctx.segments, end->segmentIndex)
+		: nullptr;
+	const auto mediaWithoutCaption = endSegment
+		&& endSegment->block
+		&& (depth == int(end->steps.size()))
+		&& (endSegment->index == endSegment->block->segmentIndex)
+		&& (endSegment->block->secondarySegmentIndex >= 0)
+		&& (endSegment->kind == SelectableSegmentKind::Photo
+			|| endSegment->kind == SelectableSegmentKind::Media
+			|| endSegment->kind == SelectableSegmentKind::Placeholder);
+	if (mediaWithoutCaption) {
+		copy.caption = {};
 	}
 	if (RichPageSliceFlowBlockEmpty(
 		copy,
@@ -2390,11 +2436,15 @@ TextForMimeData TextForSelectedSegments(
 					continue;
 				}
 			}
-			if (segment.parentSegmentIndex >= 0
-				&& WholeSegmentSelected(
-					selectionState,
-					segment.parentSegmentIndex)) {
-				continue;
+			if (segment.parentSegmentIndex >= 0) {
+				const auto parent = FindSegment(
+					&segments,
+					segment.parentSegmentIndex);
+				if (parent
+					&& parent->kind == SelectableSegmentKind::Table
+					&& WholeSegmentSelected(*parent, selectionState)) {
+					continue;
+				}
 			}
 			const auto textSelection = TextSelectionForSegment(
 				segment,
@@ -2422,7 +2472,15 @@ TextForMimeData TextForSelectedSegments(
 		if (!WholeSegmentSelected(segment, selectionState)) {
 			continue;
 		}
-		if (auto text = TextForSegment(segment); !text.empty()) {
+		const auto separateCaption = segment.block
+			&& (segment.block->secondarySegmentIndex >= 0)
+			&& (segment.kind == SelectableSegmentKind::Photo
+				|| segment.kind == SelectableSegmentKind::Media
+				|| segment.kind == SelectableSegmentKind::Placeholder);
+		auto text = separateCaption
+			? CopyTextForMediaLabel(segment)
+			: TextForSegment(segment);
+		if (!text.empty()) {
 			pieces.push_back(std::move(text));
 		}
 	}

@@ -33,6 +33,11 @@ void AppendDisplayRangesForLeafText(
 	const PreparedEditLeafSource &source,
 	int offset,
 	MarkdownArticleTextEdge edge);
+[[nodiscard]] std::optional<MarkdownArticleLeafPoint> LeafPointForSlice(
+	const QuoteLeafLookup &leaf,
+	const PreparedEditLeafSource &source,
+	int offset,
+	MarkdownArticleTextEdge edge);
 [[nodiscard]] int GroupedCaptionSegment(
 	const std::vector<SelectableSegment> &segments,
 	int segmentIndex);

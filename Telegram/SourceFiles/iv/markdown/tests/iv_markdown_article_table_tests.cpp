@@ -198,6 +198,36 @@ void ExpectTableCase(
 		{},
 		{});
 	expect.copy(
+		u"photo partial caption forward"_q,
+		TextForSelectedSegments(segments, { { 0, 0 }, { 1, 2 } }, nullptr),
+		u"Photo\nCa"_q,
+		{},
+		{});
+	expect.copy(
+		u"photo partial caption reversed"_q,
+		TextForSelectedSegments(segments, { { 1, 2 }, { 0, 0 } }, nullptr),
+		u"Photo\nCa"_q,
+		{},
+		{});
+	expect.copy(
+		u"photo zero caption"_q,
+		TextForSelectedSegments(segments, { { 0, 0 }, { 1, 0 } }, nullptr),
+		u"Photo"_q,
+		{},
+		{});
+	expect.copy(
+		u"photo only"_q,
+		TextForSelectedSegments(segments, { { 0, 0 }, { 0, 1 } }, nullptr),
+		u"Photo"_q,
+		{},
+		{});
+	expect.copy(
+		u"photo context copy"_q,
+		TextForSegment(segments[0]),
+		u"Photo\nCap"_q,
+		{},
+		{});
+	expect.copy(
 		u"caption only"_q,
 		TextForSelectedSegments(segments, { { 1, 0 }, { 1, 3 } }, nullptr),
 		u"Cap"_q,
