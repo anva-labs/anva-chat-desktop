@@ -5387,7 +5387,9 @@ std::vector<RichPage::Block> MarkdownArticle::Impl::richPageSliceForSelection(
 			const auto shifted = !modifications.empty()
 				&& (modifications.front().position < SegmentLength(*segment));
 			if (_content.editMode
-				|| (_content.linkSplices.empty() && !shifted)) {
+				|| (segment->kind != SelectableSegmentKind::CodeBlock
+					&& _content.linkSplices.empty()
+					&& !shifted)) {
 				return MarkdownArticleLeafPoint{
 					.leaf = source,
 					.position = position.offset,

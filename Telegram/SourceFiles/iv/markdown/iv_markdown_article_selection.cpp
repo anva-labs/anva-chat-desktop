@@ -355,13 +355,22 @@ void RefreshBlockSegmentRect(
 		const std::vector<SelectableSegment> *segments,
 		int tableSegmentIndex) {
 	auto result = tableSegmentIndex;
-	if (!segments) {
+	const auto table = FindSegment(segments, tableSegmentIndex);
+	if (!table) {
 		return result;
 	}
-	for (const auto &segment : *segments) {
-		if (segment.tableSegmentIndex == tableSegmentIndex) {
-			result = std::max(result, segment.index);
+	if (table->block) {
+		const auto &rows = table->block->tableRows;
+		for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
+			if (!it->cells.empty()) {
+				return std::max(result, it->cells.back().segmentIndex);
+			}
 		}
+	}
+	for (auto i = tableSegmentIndex + 1, count = int(segments->size());
+		i != count && (*segments)[i].tableSegmentIndex == tableSegmentIndex;
+		++i) {
+		result = i;
 	}
 	return result;
 }
@@ -410,42 +419,40 @@ struct SelectedTableCellRange {
 	if (normalized.empty()) {
 		return {};
 	}
-	auto firstCell = -1;
-	auto lastCell = -1;
-	auto firstNonEmpty = -1;
-	auto lastNonEmpty = -1;
+	auto firstIncluded = -1;
+	auto lastIncluded = -1;
+	auto anyNonEmpty = false;
 	for (const auto &row : block.tableRows) {
 		for (const auto &cell : row.cells) {
 			const auto segment = FindSegment(&segments, cell.segmentIndex);
 			if (!segment) {
 				continue;
 			}
-			if (firstCell < 0) {
-				firstCell = segment->index;
-			}
-			lastCell = std::max(lastCell, segment->index);
 			const auto text = BaseTextSelectionForSegment(
 				*segment,
 				normalized);
-			if (text && !text->empty()) {
-				if (firstNonEmpty < 0) {
-					firstNonEmpty = segment->index;
-				}
-				lastNonEmpty = std::max(lastNonEmpty, segment->index);
+			const auto hasText = text && !text->empty();
+			const auto crossedEmpty = (SegmentLength(*segment) == 0)
+				&& (segment->index > normalized.from.segment)
+				&& (segment->index < normalized.to.segment);
+			if (!hasText && !crossedEmpty) {
+				continue;
 			}
+			if (hasText) {
+				anyNonEmpty = true;
+			}
+			if (firstIncluded < 0) {
+				firstIncluded = segment->index;
+			}
+			lastIncluded = std::max(lastIncluded, segment->index);
 		}
 	}
-	if (firstNonEmpty < 0) {
+	if (!anyNonEmpty) {
 		return {};
 	}
-	const auto entersBefore = (block.segmentIndex >= 0)
-		&& ((normalized.from.segment < block.segmentIndex)
-			|| (normalized.from.segment == block.segmentIndex
-				&& normalized.from.offset == 0));
-	const auto leavesAfter = (normalized.to.segment > lastCell);
 	return {
-		.fromSegment = entersBefore ? firstCell : firstNonEmpty,
-		.toSegment = leavesAfter ? lastCell : lastNonEmpty,
+		.fromSegment = firstIncluded,
+		.toSegment = lastIncluded,
 	};
 }
 
@@ -478,7 +485,6 @@ struct RichPageSliceEndpoint {
 	std::optional<PreparedEditLeafSource> trimLeaf;
 	int segmentIndex = -1;
 	bool direct = false;
-	bool skippedUnresolvable = false;
 };
 
 struct RichPageSliceContext {
@@ -618,12 +624,16 @@ enum class ContainerSlicePosition {
 			return std::nullopt;
 		}
 	}
-	if (leafSource
-		&& segment.kind == SelectableSegmentKind::TextLeaf
+	const auto textLeaf = leafSource
+		&& (segment.kind == SelectableSegmentKind::TextLeaf)
 		&& (leafSource->kind == PreparedEditLeafKind::BlockText
 			|| leafSource->kind == PreparedEditLeafKind::BlockCaption
 			|| leafSource->kind == PreparedEditLeafKind::ListItemText
-			|| leafSource->kind == PreparedEditLeafKind::TableCellText)) {
+			|| leafSource->kind == PreparedEditLeafKind::TableCellText);
+	const auto codeLeaf = leafSource
+		&& (segment.kind == SelectableSegmentKind::CodeBlock)
+		&& (leafSource->kind == PreparedEditLeafKind::BlockText);
+	if (textLeaf || codeLeaf) {
 		result.trimLeaf = *leafSource;
 	}
 	return result;
@@ -755,6 +765,7 @@ enum class ContainerSlicePosition {
 
 [[nodiscard]] RichPage::Block BuildCroppedTableBlock(
 		const RichPage::Block &origTable,
+		const LaidOutBlock &laidOutTable,
 		std::optional<RichPage::RichText> caption,
 		std::vector<SelectedRichTableCell> selected) {
 	auto minRow = std::numeric_limits<int>::max();
@@ -798,14 +809,8 @@ enum class ContainerSlicePosition {
 		auto row = RichPage::TableRow();
 		const auto origRowIndex = minRow + r;
 		const auto rowHeader = (origRowIndex >= 0
-			&& origRowIndex < int(origTable.tableRows.size())
-			&& !origTable.tableRows[origRowIndex].cells.empty()
-			&& std::all_of(
-				origTable.tableRows[origRowIndex].cells.begin(),
-				origTable.tableRows[origRowIndex].cells.end(),
-				[](const RichPage::TableCell &cell) {
-					return cell.header;
-				}));
+			&& origRowIndex < int(laidOutTable.tableRows.size())
+			&& laidOutTable.tableRows[origRowIndex].header);
 		for (auto c = 0; c != colCount; ++c) {
 			if (occupied[r][c]) {
 				continue;
@@ -848,7 +853,8 @@ enum class ContainerSlicePosition {
 	const auto flow = (block.kind == RichPage::BlockKind::Paragraph)
 		|| (block.kind == RichPage::BlockKind::Heading)
 		|| (block.kind == RichPage::BlockKind::Footer)
-		|| (block.kind == RichPage::BlockKind::Thinking);
+		|| (block.kind == RichPage::BlockKind::Thinking)
+		|| (block.kind == RichPage::BlockKind::Code);
 	return flow && trimmed && block.text.text.text.isEmpty();
 }
 
@@ -1058,6 +1064,7 @@ enum class ContainerSlicePosition {
 	return {
 		BuildCroppedTableBlock(
 			origTable,
+			*laidOutTable,
 			std::move(caption),
 			std::move(selected)),
 	};
@@ -1085,8 +1092,7 @@ enum class ContainerSlicePosition {
 			}
 			firstItem = start->steps[depth].listItemIndex;
 			startInsideChildren = true;
-		} else if (start->listItemIndex >= 0
-			&& !start->skippedUnresolvable) {
+		} else if (start->listItemIndex >= 0) {
 			firstItem = start->listItemIndex;
 			startIsItemText = true;
 		}
@@ -1103,8 +1109,7 @@ enum class ContainerSlicePosition {
 			}
 			lastItem = end->steps[depth].listItemIndex;
 			endInsideChildren = true;
-		} else if (end->listItemIndex >= 0
-			&& !end->skippedUnresolvable) {
+		} else if (end->listItemIndex >= 0) {
 			lastItem = end->listItemIndex;
 			endIsItemText = true;
 		}
@@ -1342,8 +1347,30 @@ enum class ContainerSlicePosition {
 		end,
 		depth,
 		PreparedEditLeafKind::BlockCaption);
-	if (!TrimSliceText(ctx, &copy.caption.text, startCaption, endCaption)) {
+	auto captionTrimmed = LeafTrimResult();
+	if (!TrimSliceText(
+			ctx,
+			&copy.caption.text,
+			startCaption,
+			endCaption,
+			&captionTrimmed)) {
 		return {};
+	}
+	const auto captionOnlyMedia = start
+		&& (depth == int(start->steps.size()))
+		&& start->trimLeaf
+		&& (start->trimLeaf->kind == PreparedEditLeafKind::BlockCaption)
+		&& (origBlock.kind == RichPage::BlockKind::Photo
+			|| origBlock.kind == RichPage::BlockKind::Video
+			|| origBlock.kind == RichPage::BlockKind::GroupedMedia
+			|| origBlock.kind == RichPage::BlockKind::Audio
+			|| origBlock.kind == RichPage::BlockKind::File);
+	if (captionOnlyMedia) {
+		if ((captionTrimmed.startTrimmed || captionTrimmed.endTrimmed)
+			&& copy.caption.text.text.isEmpty()) {
+			return {};
+		}
+		return { MakeRichParagraphBlock(std::move(copy.caption)) };
 	}
 	if (RichPageSliceFlowBlockEmpty(
 		copy,
@@ -1596,8 +1623,8 @@ enum class ContainerSlicePosition {
 [[nodiscard]] TextForMimeData CopyTextForSelectedTableCells(
 		const LaidOutBlock &block,
 		const std::vector<SelectableSegment> &segments,
-		const PaintSelectionState &selectionState) {
-	const auto normalized = NormalizeSelection(selectionState.selection);
+		MarkdownArticleSelection selection) {
+	const auto normalized = NormalizeSelection(selection);
 	const auto range = ResolveSelectedTableCellRange(
 		block,
 		segments,
@@ -1627,9 +1654,9 @@ enum class ContainerSlicePosition {
 			} else {
 				result.append(u"\t"_q);
 			}
-			const auto textSelection = TextSelectionForSegment(
+			const auto textSelection = BaseTextSelectionForSegment(
 				*segment,
-				selectionState);
+				normalized);
 			if (textSelection && !textSelection->empty()) {
 				result.append(TextForSegment(*segment, *textSelection));
 			}
@@ -2386,7 +2413,7 @@ TextForMimeData TextForSelectedSegments(
 			auto text = CopyTextForSelectedTableCells(
 				*segment.block,
 				segments,
-				selectionState);
+				selection);
 			if (!text.empty()) {
 				pieces.push_back(std::move(text));
 			}
@@ -2427,34 +2454,32 @@ std::vector<RichPage::Block> RichPageBlocksForSelectedSegments(
 		return {};
 	}
 	auto start = std::optional<RichPageSliceEndpoint>();
-	auto startSkippedUnresolvable = false;
 	for (auto i = selection.from.segment; i <= selection.to.segment; ++i) {
 		const auto segment = FindSegment(&segments, i);
 		if (!segment || !SegmentContributesToSelection(*segment, selection)) {
 			continue;
 		}
-		if (auto resolved = ResolveRichPageSliceEndpoint(page, *segment)) {
-			resolved->direct = (i == selection.from.segment);
-			resolved->skippedUnresolvable = startSkippedUnresolvable;
-			start = std::move(resolved);
-			break;
+		auto resolved = ResolveRichPageSliceEndpoint(page, *segment);
+		if (!resolved) {
+			return {};
 		}
-		startSkippedUnresolvable = true;
+		resolved->direct = (i == selection.from.segment);
+		start = std::move(resolved);
+		break;
 	}
 	auto end = std::optional<RichPageSliceEndpoint>();
-	auto endSkippedUnresolvable = false;
 	for (auto i = selection.to.segment; i >= selection.from.segment; --i) {
 		const auto segment = FindSegment(&segments, i);
 		if (!segment || !SegmentContributesToSelection(*segment, selection)) {
 			continue;
 		}
-		if (auto resolved = ResolveRichPageSliceEndpoint(page, *segment)) {
-			resolved->direct = (i == selection.to.segment);
-			resolved->skippedUnresolvable = endSkippedUnresolvable;
-			end = std::move(resolved);
-			break;
+		auto resolved = ResolveRichPageSliceEndpoint(page, *segment);
+		if (!resolved) {
+			return {};
 		}
-		endSkippedUnresolvable = true;
+		resolved->direct = (i == selection.to.segment);
+		end = std::move(resolved);
+		break;
 	}
 	if (!start || !end) {
 		return {};

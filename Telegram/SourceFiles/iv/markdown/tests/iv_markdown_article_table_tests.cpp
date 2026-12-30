@@ -246,6 +246,30 @@ void ExpectTableCase(
 		{},
 		{});
 	expect.copy(
+		u"trailing crossed empty cell forward"_q,
+		TextForSelectedSegments(segments, { { 3, 3 }, { 5, 0 } }, nullptr),
+		u"ha\t"_q,
+		{},
+		{});
+	expect.copy(
+		u"trailing crossed empty cell reversed"_q,
+		TextForSelectedSegments(segments, { { 5, 0 }, { 3, 3 } }, nullptr),
+		u"ha\t"_q,
+		{},
+		{});
+	expect.copy(
+		u"leading crossed empty cell forward"_q,
+		TextForSelectedSegments(segments, { { 3, 5 }, { 5, 2 } }, nullptr),
+		u"\tGa"_q,
+		{},
+		{});
+	expect.copy(
+		u"leading crossed empty cell reversed"_q,
+		TextForSelectedSegments(segments, { { 5, 2 }, { 3, 5 } }, nullptr),
+		u"\tGa"_q,
+		{},
+		{});
+	expect.copy(
 		u"partial multi row"_q,
 		TextForSelectedSegments(segments, { { 5, 2 }, { 7, 2 } }, nullptr),
 		u"mma\nOne\tTw"_q,

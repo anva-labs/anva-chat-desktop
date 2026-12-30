@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/markdown/tests/iv_markdown_article_tests.h"
+#include "iv/markdown/tests/iv_markdown_article_layout_tests.h"
+#include "iv/markdown/iv_markdown_article_quote.h"
 #include "iv/markdown/iv_markdown_article_selection.h"
 #include "iv/markdown/iv_markdown_prepare_serialize.h"
 #include "lang/lang_text_entity.h"
@@ -221,10 +223,16 @@ void ExpectSlice(
 			page,
 			article.segments,
 			{ { 0, 6 }, { 1, 3 } }),
-		{ {
-			.text = u"world"_q,
-			.entities = { EntityInText(EntityType::Italic, 0, 5) },
-		} });
+		{});
+	expect.copy(
+		u"plain"_q,
+		TextForSelectedSegments(
+			article.segments,
+			{ { 0, 6 }, { 1, 3 } },
+			nullptr),
+		u"world\nLoo"_q,
+		{},
+		{});
 	return expect.result();
 }
 
@@ -987,6 +995,7 @@ struct TableRichFixture {
 		laidOutTable.textRect = QRect(0, 30, 100, 20);
 	}
 	laidOutTable.tableRows.resize(4);
+	laidOutTable.tableRows[0].header = true;
 	const auto addCell = [&](
 			int row,
 			int cellIndex,
@@ -1177,6 +1186,70 @@ struct TableRichFixture {
 			{ { .kind = Kind::Paragraph, .text = u"pti"_q } });
 	}
 	{
+		const auto checkEmptyCellPair = [&](
+				const QString &what,
+				MarkdownArticleSelection selection,
+				const QString &expectedPlain,
+				const QString &c0,
+				const QString &c1) {
+			expect.copy(
+				what + u" plain"_q,
+				TextForSelectedSegments(segments, selection, nullptr),
+				expectedPlain,
+				{},
+				{});
+			const auto got = RichPageBlocksForSelectedSegments(
+				fixture.page,
+				segments,
+				selection);
+			if (expect.number(what + u" blocks"_q, int(got.size()), 1)) {
+				expect.number(
+					what + u" kind"_q,
+					int(got[0].kind),
+					int(Kind::Table));
+				if (expect.number(
+						what + u" rows"_q,
+						int(got[0].tableRows.size()),
+						1)) {
+					const auto &cells = got[0].tableRows[0].cells;
+					if (expect.number(
+							what + u" cols"_q,
+							int(cells.size()),
+							2)) {
+						expect.text(what + u" c0"_q, cells[0].text.text.text, c0);
+						expect.text(what + u" c1"_q, cells[1].text.text.text, c1);
+						expect.flag(what + u" c0 header"_q, cells[0].header, true);
+						expect.flag(what + u" c1 header"_q, cells[1].header, true);
+					}
+				}
+			}
+		};
+		checkEmptyCellPair(
+			u"trailing empty forward"_q,
+			{ { 2, 3 }, { 4, 0 } },
+			u"ha\t"_q,
+			u"ha"_q,
+			QString());
+		checkEmptyCellPair(
+			u"trailing empty reversed"_q,
+			{ { 4, 0 }, { 2, 3 } },
+			u"ha\t"_q,
+			u"ha"_q,
+			QString());
+		checkEmptyCellPair(
+			u"leading empty forward"_q,
+			{ { 2, 5 }, { 4, 2 } },
+			u"\tGa"_q,
+			QString(),
+			u"Ga"_q);
+		checkEmptyCellPair(
+			u"leading empty reversed"_q,
+			{ { 4, 2 }, { 2, 5 } },
+			u"\tGa"_q,
+			QString(),
+			u"Ga"_q);
+	}
+	{
 		auto btnPage = RichPage();
 		auto btnTable = RichPage::Block();
 		btnTable.kind = Kind::Table;
@@ -1189,12 +1262,15 @@ struct TableRichFixture {
 					u"!"_q),
 			},
 		});
+		btnTable.tableRows[0].cells.push_back({
+			.text = { .text = tr::marked(u"Date 2026 end"_q) },
+		});
 		btnPage.blocks.push_back(std::move(btnTable));
 		auto btnArticle = Article();
 		auto &laid = btnArticle.blocks.emplace_back();
 		laid.kind = PreparedBlockKind::Table;
 		laid.editBlock = PreparedEditBlockSource{ .path = RootPath(0) };
-		laid.tableColumnWidths = { 60 };
+		laid.tableColumnWidths = { 60, 80 };
 		laid.tableRows.resize(1);
 		auto &cell = laid.tableRows[0].cells.emplace_back();
 		SetLeaf(cell.leaf, u"See Open!"_q);
@@ -1204,6 +1280,15 @@ struct TableRichFixture {
 			.block = RootPath(0),
 			.tableRowIndex = 0,
 			.tableCellIndex = 0,
+		};
+		auto &dateCell = laid.tableRows[0].cells.emplace_back();
+		SetLeaf(dateCell.leaf, u"Date Dec 30, 2026 end"_q);
+		dateCell.column = 1;
+		dateCell.editLeaf = PreparedEditLeafSource{
+			.kind = PreparedEditLeafKind::TableCellText,
+			.block = RootPath(0),
+			.tableRowIndex = 0,
+			.tableCellIndex = 1,
 		};
 		CollectSelectableSegments(&btnArticle.blocks, &btnArticle.segments);
 		ExpectBlocks(
@@ -1225,6 +1310,239 @@ struct TableRichFixture {
 					};
 				}),
 			{ { .kind = Kind::Paragraph, .text = u"pe"_q } });
+		ExpectBlocks(
+			expect,
+			u"table cell date offset"_q,
+			RichPageBlocksForSelectedSegments(
+				btnPage,
+				btnArticle.segments,
+				{ { 2, 18 }, { 2, 21 } },
+				[](
+						const PreparedEditLeafSource &source,
+						MarkdownArticleSelectionPosition position,
+						MarkdownArticleTextEdge)
+				-> std::optional<MarkdownArticleLeafPoint> {
+					const auto shifted = (position.offset >= 17)
+						? (position.offset - 8)
+						: position.offset;
+					return MarkdownArticleLeafPoint{
+						.leaf = source,
+						.position = shifted,
+					};
+				}),
+			{ { .kind = Kind::Paragraph, .text = u"end"_q } });
+	}
+	return expect.result();
+}
+
+[[nodiscard]] const PreparedBlock *FindPreparedLeafInBlocks(
+		const std::vector<PreparedBlock> &blocks,
+		const PreparedEditLeafSource &source) {
+	for (const auto &block : blocks) {
+		if (block.editLeaf && (*block.editLeaf == source)) {
+			return &block;
+		}
+		if (const auto nested = FindPreparedLeafInBlocks(
+				block.children,
+				source)) {
+			return nested;
+		}
+	}
+	return nullptr;
+}
+
+[[nodiscard]] QString PreparedCodeEmbedPhotoCases() {
+	using Kind = RichPage::BlockKind;
+	auto expect = Expect();
+	const auto slicePrepared = [](
+			const LayoutRun &run,
+			const std::vector<SelectableSegment> &segments,
+			MarkdownArticleSelection selection) {
+		return RichPageBlocksForSelectedSegments(
+			*run.content.richPage,
+			segments,
+			selection,
+			[&](
+					const PreparedEditLeafSource &source,
+					MarkdownArticleSelectionPosition position,
+					MarkdownArticleTextEdge edge)
+			-> std::optional<MarkdownArticleLeafPoint> {
+				const auto segment = FindSegment(&segments, position.segment);
+				const auto &modifications = segment->leaf->modifications();
+				const auto shifted = !modifications.empty()
+					&& (modifications.front().position
+						< SegmentLength(*segment));
+				if (run.content.editMode
+					|| (segment->kind != SelectableSegmentKind::CodeBlock
+						&& run.content.linkSplices.empty()
+						&& !shifted)) {
+					return MarkdownArticleLeafPoint{
+						.leaf = source,
+						.position = position.offset,
+					};
+				}
+				return LeafPointForDisplay(
+					{
+						.content = &run.content,
+						.segment = segment,
+						.block = FindPreparedLeafInBlocks(
+							run.content.blocks.blocks,
+							source),
+					},
+					source,
+					position.offset,
+					edge);
+			});
+	};
+	{
+		auto code = RichPage::Block();
+		code.kind = Kind::Code;
+		code.language = u"cpp"_q;
+		code.text.text = tr::marked(u"a\tbcdef"_q);
+		auto details = RichPage::Block();
+		details.kind = Kind::Details;
+		details.open = true;
+		details.text.text = tr::marked(u"Summary"_q);
+		details.blocks.push_back(std::move(code));
+		const auto page = MakePage({ std::move(details) });
+		if (auto run = LayoutFresh(expect, u"details code"_q, page, 400)) {
+			auto segments = std::vector<SelectableSegment>();
+			CollectSelectableSegments(&run->blocks, &segments);
+			const auto partial = MarkdownArticleSelection{ { 1, 4 }, { 1, 6 } };
+			expect.copy(
+				u"code partial plain"_q,
+				TextForSelectedSegments(segments, partial, nullptr),
+				u"bc"_q,
+				{ EntityInText(EntityType::Pre, 0, 2, u"cpp"_q) },
+				{});
+			const auto partialRich = slicePrepared(*run, segments, partial);
+			ExpectBlocks(
+				expect,
+				u"code partial rich"_q,
+				partialRich,
+				{ { .kind = Kind::Code, .text = u"bc"_q } });
+			if (!partialRich.empty()) {
+				expect.text(
+					u"code language"_q,
+					partialRich[0].language,
+					u"cpp"_q);
+			}
+			const auto acrossTab = MarkdownArticleSelection{ { 1, 0 }, { 1, 6 } };
+			expect.copy(
+				u"code tab plain"_q,
+				TextForSelectedSegments(segments, acrossTab, nullptr),
+				u"a\tbc"_q,
+				{ EntityInText(EntityType::Pre, 0, 4, u"cpp"_q) },
+				{});
+			ExpectBlocks(
+				expect,
+				u"code tab rich"_q,
+				slicePrepared(*run, segments, acrossTab),
+				{ { .kind = Kind::Code, .text = u"a\tbc"_q } });
+		}
+	}
+	{
+		auto embed = RichPage::Block();
+		embed.kind = Kind::EmbedPost;
+		embed.blocks.push_back(PageParagraph(tr::marked(u"Embedded text"_q)));
+		auto list = RichPage::Block();
+		list.kind = Kind::List;
+		list.listItems.push_back({
+			.text = { .text = tr::marked(u"First"_q) },
+			.blocks = { std::move(embed) },
+		});
+		list.listItems.push_back({
+			.text = { .text = tr::marked(u"Second"_q) },
+		});
+		const auto page = MakePage({ std::move(list) });
+		if (auto run = LayoutFresh(expect, u"embed in list"_q, page, 400)) {
+			auto segments = std::vector<SelectableSegment>();
+			CollectSelectableSegments(&run->blocks, &segments);
+			const auto intoEmbed = MarkdownArticleSelection{ { 0, 2 }, { 1, 5 } };
+			expect.copy(
+				u"embed plain"_q,
+				TextForSelectedSegments(segments, intoEmbed, nullptr),
+				u"rst\nEmbed"_q,
+				{},
+				{});
+			ExpectBlocks(
+				expect,
+				u"embed unresolvable fails closed"_q,
+				slicePrepared(*run, segments, intoEmbed),
+				{});
+			const auto acrossEmbed = MarkdownArticleSelection{ { 0, 2 }, { 2, 3 } };
+			const auto acrossRich = slicePrepared(*run, segments, acrossEmbed);
+			if (expect.number(u"across embed blocks"_q, int(acrossRich.size()), 1)) {
+				expect.number(
+					u"across embed items"_q,
+					int(acrossRich[0].listItems.size()),
+					2);
+				if (acrossRich[0].listItems.size() == 2) {
+					expect.text(
+						u"across embed item 0"_q,
+						acrossRich[0].listItems[0].text.text.text,
+						u"rst"_q);
+					expect.number(
+						u"across embed child kept"_q,
+						int(acrossRich[0].listItems[0].blocks.size()),
+						1);
+					expect.text(
+						u"across embed item 1"_q,
+						acrossRich[0].listItems[1].text.text.text,
+						u"Sec"_q);
+				}
+			}
+		}
+	}
+	{
+		auto photo = RichPage::Block();
+		photo.kind = Kind::Photo;
+		photo.photoId = 42;
+		photo.width = 160;
+		photo.height = 120;
+		photo.caption.text = {
+			.text = u"Nice sunset"_q,
+			.entities = { EntityInText(EntityType::Bold, 5, 6) },
+		};
+		auto list = RichPage::Block();
+		list.kind = Kind::List;
+		list.listItems.push_back({
+			.text = { .text = tr::marked(u"Item"_q) },
+			.blocks = { std::move(photo) },
+		});
+		const auto page = MakePage({ std::move(list) });
+		if (auto run = LayoutFresh(expect, u"nested photo"_q, page, 400)) {
+			auto segments = std::vector<SelectableSegment>();
+			CollectSelectableSegments(&run->blocks, &segments);
+			const auto captionOnly = MarkdownArticleSelection{ { 2, 5 }, { 2, 8 } };
+			expect.copy(
+				u"caption only plain"_q,
+				TextForSelectedSegments(segments, captionOnly, nullptr),
+				u"sun"_q,
+				{},
+				{});
+			ExpectBlocks(
+				expect,
+				u"caption only rich"_q,
+				slicePrepared(*run, segments, captionOnly),
+				{ {
+					.kind = Kind::Paragraph,
+					.text = u"sun"_q,
+					.entities = { EntityInText(EntityType::Bold, 0, 3) },
+				} });
+			const auto photoAndCaption = MarkdownArticleSelection{ { 1, 0 }, { 2, 4 } };
+			const auto photoRich = slicePrepared(*run, segments, photoAndCaption);
+			if (expect.number(u"photo and caption blocks"_q, int(photoRich.size()), 1)) {
+				expect.number(
+					u"photo kind"_q,
+					int(photoRich[0].kind),
+					int(Kind::Photo));
+				expect.text(
+					u"photo caption"_q,
+					photoRich[0].caption.text.text,
+					u"Nice"_q);
+			}
+		}
 	}
 	return expect.result();
 }
@@ -1305,6 +1623,7 @@ std::vector<Check> RichCopyChecks() {
 			NestedInlineButtonAndDateOffset,
 		},
 		{ u"rich.table-copy"_q, TableRichCopyCases },
+		{ u"rich.prepared-code-embed-photo"_q, PreparedCodeEmbedPhotoCases },
 		{
 			u"search.current-and-other"_q,
 			SearchCheck(
