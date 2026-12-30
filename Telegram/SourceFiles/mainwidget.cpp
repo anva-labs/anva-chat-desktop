@@ -37,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document_resolver.h"
 #include "data/data_file_origin.h"
 #include "data/data_folder.h"
+#include "data/data_forum.h"
 #include "data/data_forum_topic.h"
 #include "data/data_histories.h"
 #include "data/data_peer_values.h"
@@ -327,6 +328,48 @@ MainWidget::MainWidget(
 	if (_dialogs) {
 		setupConnectingWidget();
 	}
+
+	Shortcuts::Requests(
+	) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
+		if (!isActiveWindow()
+			|| _hider
+			|| _controller->isLayerShown()
+			|| _controller->window().locked()) {
+			return;
+		}
+		const auto chat = dynamic_cast<HistoryView::ChatWidget*>(
+			_mainSection.data());
+		auto forum = _dialogs ? _dialogs->focusedForum() : nullptr;
+		if (chat && Ui::InFocusChain(chat)) {
+			forum = chat->peer()->forum();
+		} else if (_history->peer() && Ui::InFocusChain(_history.get())) {
+			forum = _history->peer()->forum();
+		}
+		if (!forum
+			|| !forum->bot()
+			|| !Data::IsBotUserCreatesTopics(forum->peer())) {
+			return;
+		}
+		const auto peer = forum->peer();
+		request->check(Shortcuts::Command::NewBotThread)
+		&& request->handle([=] {
+			const auto atRoot = _mainSection
+				? (chat && chat->peer() == peer && !chat->id().repliesRootId)
+				: (_history->peer() == peer);
+			if (!atRoot) {
+				_controller->showPeerHistory(peer, {
+					SectionShow::Way::ClearStack,
+					anim::type::instant,
+				});
+			}
+			if (_mainSection && _mainSection->activeChat().key.peer() == peer) {
+				_mainSection->setInnerFocus();
+			} else if (_history->peer() == peer) {
+				_history->setInnerFocus();
+			}
+			return true;
+		});
+	}, lifetime());
 
 	_history->cancelRequests(
 	) | rpl::on_next([=] {

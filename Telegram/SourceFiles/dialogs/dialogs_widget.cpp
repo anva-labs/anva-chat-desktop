@@ -2737,6 +2737,12 @@ Data::Forum *Widget::openedForum() const {
 	return _openedForum;
 }
 
+Data::Forum *Widget::focusedForum() const {
+	return _childList
+		? _childList->focusedForum()
+		: (_openedForum && Ui::InFocusChain(this) ? _openedForum : nullptr);
+}
+
 void Widget::checkActivation() {
 	_inner->checkActivation();
 }

@@ -84,6 +84,7 @@ const auto CommandByName = base::flat_map<QString, Command>{
 	{ u"media_next"_q                    , Command::MediaNext },
 
 	{ u"search"_q                        , Command::Search },
+	{ u"new_bot_thread"_q                , Command::NewBotThread },
 
 	{ u"previous_chat"_q                 , Command::ChatPrevious },
 	{ u"next_chat"_q                     , Command::ChatNext },
@@ -575,6 +576,7 @@ void Manager::fillDefaults() {
 	set(u"media next"_q              , Command::MediaNext);
 
 	set(u"ctrl+f"_q                  , Command::Search);
+	set(u"ctrl+n"_q                  , Command::NewBotThread);
 	set(u"search"_q                  , Command::Search);
 	set(u"find"_q                    , Command::Search);
 
