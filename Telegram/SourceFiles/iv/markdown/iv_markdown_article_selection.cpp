@@ -300,20 +300,27 @@ void RefreshBlockSegmentRect(
 	return result;
 }
 
-[[nodiscard]] TextForMimeData CopyTextForSingleMediaBlock(
+[[nodiscard]] QString MediaBlockCopyLabel(
 		const LaidOutBlock &block,
 		const QString &fallback = QString()) {
 	const auto selectionData = block.mediaBlock
 		? block.mediaBlock->selectionData()
 		: MediaBlockSelectionData();
-	const auto label = !selectionData.copyText.isEmpty()
+	return !selectionData.copyText.isEmpty()
 		? selectionData.copyText
 		: !block.copyText.isEmpty()
 		? block.copyText
 		: !block.labelText.isEmpty()
 		? block.labelText
 		: fallback;
-	return CopyTextForMediaBlock(label, block.leaf);
+}
+
+[[nodiscard]] TextForMimeData CopyTextForSingleMediaBlock(
+		const LaidOutBlock &block,
+		const QString &fallback = QString()) {
+	return CopyTextForMediaBlock(
+		MediaBlockCopyLabel(block, fallback),
+		block.leaf);
 }
 
 [[nodiscard]] TextForMimeData CopyTextForPhotoBlock(const LaidOutBlock &block) {
@@ -325,6 +332,32 @@ void RefreshBlockSegmentRect(
 	return CopyTextForMediaBlock(
 		block.labelText.isEmpty() ? block.copyText : block.labelText,
 		block.leaf);
+}
+
+[[nodiscard]] TextForMimeData CopyTextForMediaLabel(
+		const SelectableSegment &segment) {
+	if (!segment.block) {
+		return TextForMimeData();
+	}
+	auto label = QString();
+	switch (segment.kind) {
+	case SelectableSegmentKind::Photo:
+		label = MediaBlockCopyLabel(*segment.block, kPhotoCopyLabel);
+		break;
+	case SelectableSegmentKind::Media:
+		label = MediaBlockCopyLabel(*segment.block);
+		break;
+	case SelectableSegmentKind::Placeholder:
+		label = segment.block->labelText.isEmpty()
+			? segment.block->copyText
+			: segment.block->labelText;
+		break;
+	default:
+		return TextForMimeData();
+	}
+	return label.isEmpty()
+		? TextForMimeData()
+		: TextForMimeData::Simple(std::move(label));
 }
 
 [[nodiscard]] TextForMimeData CopyTextForButtonRowBlock(
@@ -355,74 +388,34 @@ void RefreshBlockSegmentRect(
 		const std::vector<SelectableSegment> *segments,
 		int tableSegmentIndex) {
 	auto result = tableSegmentIndex;
-	if (!segments) {
+	const auto table = FindSegment(segments, tableSegmentIndex);
+	if (!table) {
 		return result;
 	}
-	for (const auto &segment : *segments) {
-		if (segment.tableSegmentIndex == tableSegmentIndex) {
-			result = std::max(result, segment.index);
+	if (table->block) {
+		const auto &rows = table->block->tableRows;
+		for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
+			if (!it->cells.empty()) {
+				return std::max(result, it->cells.back().segmentIndex);
+			}
 		}
+	}
+	for (auto i = tableSegmentIndex + 1, count = int(segments->size());
+		i != count && (*segments)[i].tableSegmentIndex == tableSegmentIndex;
+		++i) {
+		result = i;
 	}
 	return result;
 }
 
-struct TableEndpointCell {
-	int segment = -1;
-	bool leavesTable = false;
-};
+struct SelectedTableCellRange {
+	int fromSegment = -1;
+	int toSegment = -1;
 
-[[nodiscard]] std::optional<TableEndpointCell> SingleTableCellSelection(
-		const PaintSelectionState &selectionState,
-		int tableSegmentIndex) {
-	if (selectionState.empty()
-		|| !selectionState.endpoints
-		|| tableSegmentIndex < 0) {
-		return std::nullopt;
+	[[nodiscard]] bool empty() const {
+		return (fromSegment < 0) || (toSegment < fromSegment);
 	}
-	const auto normalized = NormalizeSelection(selectionState.selection);
-	if (normalized.empty()) {
-		return std::nullopt;
-	}
-	const auto lastCellSegment = LastTableCellSegmentIndex(
-		selectionState.segments,
-		tableSegmentIndex);
-	const auto spansWholeTable = (normalized.from.segment < tableSegmentIndex)
-		&& (normalized.to.segment > lastCellSegment);
-	auto tableHit = false;
-	auto cellSegment = -1;
-	auto multipleCells = false;
-	const auto consider = [&](MarkdownArticleSelectionEndpoint endpoint) {
-		if (!endpoint.valid() || !endpoint.direct) {
-			return;
-		}
-		const auto segment = FindSegment(selectionState.segments, endpoint.segment);
-		if (!segment) {
-			return;
-		}
-		if (segment->index == tableSegmentIndex) {
-			tableHit = true;
-			return;
-		}
-		if (segment->tableSegmentIndex != tableSegmentIndex) {
-			return;
-		}
-		if (cellSegment < 0) {
-			cellSegment = segment->index;
-		} else if (cellSegment != segment->index) {
-			multipleCells = true;
-		}
-	};
-	consider(selectionState.endpoints->from);
-	consider(selectionState.endpoints->to);
-	if (tableHit || multipleCells || cellSegment < 0 || spansWholeTable) {
-		return std::nullopt;
-	}
-	return TableEndpointCell{
-		.segment = cellSegment,
-		.leavesTable = (normalized.from.segment < tableSegmentIndex)
-			|| (normalized.to.segment > lastCellSegment),
-	};
-}
+};
 
 [[nodiscard]] std::optional<TextSelection> BaseTextSelectionForSegment(
 		const SelectableSegment &segment,
@@ -452,6 +445,50 @@ struct TableEndpointCell {
 	return TextSelection(uint16(from), uint16(to));
 }
 
+[[nodiscard]] SelectedTableCellRange ResolveSelectedTableCellRange(
+		const LaidOutBlock &block,
+		const std::vector<SelectableSegment> &segments,
+		MarkdownArticleSelection normalized) {
+	if (normalized.empty()) {
+		return {};
+	}
+	auto firstIncluded = -1;
+	auto lastIncluded = -1;
+	auto anyNonEmpty = false;
+	for (const auto &row : block.tableRows) {
+		for (const auto &cell : row.cells) {
+			const auto segment = FindSegment(&segments, cell.segmentIndex);
+			if (!segment) {
+				continue;
+			}
+			const auto text = BaseTextSelectionForSegment(
+				*segment,
+				normalized);
+			const auto hasText = text && !text->empty();
+			const auto crossedEmpty = (SegmentLength(*segment) == 0)
+				&& (segment->index > normalized.from.segment)
+				&& (segment->index < normalized.to.segment);
+			if (!hasText && !crossedEmpty) {
+				continue;
+			}
+			if (hasText) {
+				anyNonEmpty = true;
+			}
+			if (firstIncluded < 0) {
+				firstIncluded = segment->index;
+			}
+			lastIncluded = std::max(lastIncluded, segment->index);
+		}
+	}
+	if (!anyNonEmpty) {
+		return {};
+	}
+	return {
+		.fromSegment = firstIncluded,
+		.toSegment = lastIncluded,
+	};
+}
+
 [[nodiscard]] bool RangeSelectsWholeSegment(
 		const SelectableSegment &segment,
 		MarkdownArticleSelection selection) {
@@ -475,9 +512,42 @@ struct TableEndpointCell {
 }
 
 struct RichPageSliceEndpoint {
-	int top = -1;
-	int listItem = -1;
+	std::vector<PreparedEditBlockContainerStep> steps;
+	int blockIndex = -1;
+	int listItemIndex = -1;
 	std::optional<PreparedEditLeafSource> trimLeaf;
+	int segmentIndex = -1;
+	bool direct = false;
+};
+
+struct RichPageSliceContext {
+	const std::vector<SelectableSegment> &segments;
+	MarkdownArticleSelection selection;
+	const Fn<std::optional<MarkdownArticleLeafPoint>(
+		const PreparedEditLeafSource &source,
+		MarkdownArticleSelectionPosition position,
+		MarkdownArticleTextEdge edge)> &pointForDisplay;
+	bool failed = false;
+};
+
+struct LeafTrimResult {
+	bool startTrimmed = false;
+	bool endTrimmed = false;
+};
+
+struct SelectedRichTableCell {
+	int row = 0;
+	int column = 0;
+	int colspan = 1;
+	int rowspan = 1;
+	RichPage::TableCell cell;
+};
+
+enum class ContainerSlicePosition {
+	Whole,
+	Header,
+	Children,
+	Footer,
 };
 
 [[nodiscard]] bool SegmentContributesToSelection(
@@ -488,6 +558,20 @@ struct RichPageSliceEndpoint {
 		return text && !text->empty();
 	}
 	return RangeSelectsWholeSegment(segment, selection);
+}
+
+[[nodiscard]] auto NormalizedContainerSteps(
+		const PreparedEditBlockContainerPath &container)
+-> std::vector<PreparedEditBlockContainerStep> {
+	auto first = 0;
+	for (auto i = 0, count = int(container.steps.size()); i != count; ++i) {
+		if (container.steps[i].kind == PreparedEditBlockContainerKind::Root) {
+			first = i + 1;
+		}
+	}
+	return std::vector<PreparedEditBlockContainerStep>(
+		container.steps.begin() + first,
+		container.steps.end());
 }
 
 [[nodiscard]] auto ResolveRichPageSliceEndpoint(
@@ -514,56 +598,78 @@ struct RichPageSliceEndpoint {
 	if (!path) {
 		return std::nullopt;
 	}
-	const auto &steps = path->container.steps;
-	auto first = 0;
-	while (first < int(steps.size())
-		&& steps[first].kind == PreparedEditBlockContainerKind::Root) {
-		++first;
-	}
-	const auto stepsEmpty = (first >= int(steps.size()));
-	auto result = RichPageSliceEndpoint();
-	if (stepsEmpty) {
-		result.top = path->index;
-		if (leafSource
-			&& leafSource->kind == PreparedEditLeafKind::ListItemText) {
-			result.listItem = leafSource->listItemIndex;
+	auto steps = NormalizedContainerSteps(path->container);
+	const auto *blocks = &page.blocks;
+	for (const auto &step : steps) {
+		if (step.blockIndex < 0 || step.blockIndex >= int(blocks->size())) {
+			return std::nullopt;
 		}
-	} else {
-		result.top = steps[first].blockIndex;
-		if (steps[first].kind
+		const auto &block = (*blocks)[step.blockIndex];
+		if (step.kind == PreparedEditBlockContainerKind::BlockChildren) {
+			blocks = &block.blocks;
+		} else if (step.kind
 			== PreparedEditBlockContainerKind::ListItemChildren) {
-			result.listItem = steps[first].listItemIndex;
+			if (block.kind != RichPage::BlockKind::List
+				|| step.listItemIndex < 0
+				|| step.listItemIndex >= int(block.listItems.size())) {
+				return std::nullopt;
+			}
+			blocks = &block.listItems[step.listItemIndex].blocks;
+		} else {
+			return std::nullopt;
 		}
 	}
-	if (result.top < 0 || result.top >= int(page.blocks.size())) {
+	if (path->index < 0 || path->index >= int(blocks->size())) {
 		return std::nullopt;
 	}
-	if (stepsEmpty
-		&& leafSource
-		&& segment.kind == SelectableSegmentKind::TextLeaf
+	const auto &targetBlock = (*blocks)[path->index];
+	auto result = RichPageSliceEndpoint();
+	result.steps = std::move(steps);
+	result.blockIndex = path->index;
+	result.segmentIndex = segment.index;
+	if (leafSource && leafSource->kind == PreparedEditLeafKind::ListItemText) {
+		if (targetBlock.kind != RichPage::BlockKind::List
+			|| leafSource->listItemIndex < 0
+			|| leafSource->listItemIndex
+				>= int(targetBlock.listItems.size())) {
+			return std::nullopt;
+		}
+		result.listItemIndex = leafSource->listItemIndex;
+	} else if (!leafSource && segment.block->editListItem) {
+		const auto itemIndex = segment.block->editListItem->listItemIndex;
+		if (targetBlock.kind != RichPage::BlockKind::List
+			|| itemIndex < 0
+			|| itemIndex >= int(targetBlock.listItems.size())) {
+			return std::nullopt;
+		}
+		result.listItemIndex = itemIndex;
+	} else if (leafSource
+		&& leafSource->kind == PreparedEditLeafKind::TableCellText) {
+		if (targetBlock.kind != RichPage::BlockKind::Table
+			|| leafSource->tableRowIndex < 0
+			|| leafSource->tableRowIndex
+				>= int(targetBlock.tableRows.size())) {
+			return std::nullopt;
+		}
+		const auto &row = targetBlock.tableRows[leafSource->tableRowIndex];
+		if (leafSource->tableCellIndex < 0
+			|| leafSource->tableCellIndex >= int(row.cells.size())) {
+			return std::nullopt;
+		}
+	}
+	const auto textLeaf = leafSource
+		&& (segment.kind == SelectableSegmentKind::TextLeaf)
 		&& (leafSource->kind == PreparedEditLeafKind::BlockText
 			|| leafSource->kind == PreparedEditLeafKind::BlockCaption
-			|| leafSource->kind == PreparedEditLeafKind::ListItemText)) {
+			|| leafSource->kind == PreparedEditLeafKind::ListItemText
+			|| leafSource->kind == PreparedEditLeafKind::TableCellText);
+	const auto codeLeaf = leafSource
+		&& (segment.kind == SelectableSegmentKind::CodeBlock)
+		&& (leafSource->kind == PreparedEditLeafKind::BlockText);
+	if (textLeaf || codeLeaf) {
 		result.trimLeaf = *leafSource;
 	}
 	return result;
-}
-
-[[nodiscard]] TextWithEntities *RichPageSliceTrimTarget(
-		RichPage::Block *block,
-		const PreparedEditLeafSource &source) {
-	if (source.kind == PreparedEditLeafKind::BlockText) {
-		return &block->text.text;
-	} else if (source.kind == PreparedEditLeafKind::BlockCaption) {
-		return &block->caption.text;
-	} else if (source.kind == PreparedEditLeafKind::ListItemText) {
-		if (source.listItemIndex < 0
-			|| source.listItemIndex >= int(block->listItems.size())) {
-			return nullptr;
-		}
-		return &block->listItems[source.listItemIndex].text.text;
-	}
-	return nullptr;
 }
 
 [[nodiscard]] std::optional<TextWithEntities> RichPageSliceButtonLabel(
@@ -622,16 +728,747 @@ struct RichPageSliceEndpoint {
 	return true;
 }
 
-[[nodiscard]] bool RichPageSliceEdgeEmpty(
+[[nodiscard]] auto PointForSliceDisplay(
+		const RichPageSliceContext &ctx,
+		const PreparedEditLeafSource &source,
+		MarkdownArticleSelectionPosition position,
+		MarkdownArticleTextEdge edge)
+-> std::optional<MarkdownArticleLeafPoint> {
+	const auto segment = FindSegment(&ctx.segments, position.segment);
+	if (!segment) {
+		return std::nullopt;
+	}
+	position.offset = std::clamp(
+		position.offset,
+		0,
+		SegmentLength(*segment));
+	return ctx.pointForDisplay
+		? ctx.pointForDisplay(source, position, edge)
+		: std::make_optional(MarkdownArticleLeafPoint{
+			.leaf = source,
+			.position = position.offset,
+		});
+}
+
+[[nodiscard]] bool TrimSliceText(
+		RichPageSliceContext &ctx,
+		not_null<TextWithEntities*> target,
+		const PreparedEditLeafSource *startLeaf,
+		const PreparedEditLeafSource *endLeaf,
+		LeafTrimResult *outTrimmed = nullptr) {
+	if (!startLeaf && !endLeaf) {
+		return true;
+	}
+	const auto startPoint = startLeaf
+		? PointForSliceDisplay(
+			ctx,
+			*startLeaf,
+			ctx.selection.from,
+			MarkdownArticleTextEdge::Start)
+		: std::nullopt;
+	const auto endPoint = endLeaf
+		? PointForSliceDisplay(
+			ctx,
+			*endLeaf,
+			ctx.selection.to,
+			MarkdownArticleTextEdge::End)
+		: std::nullopt;
+	if ((startLeaf && !startPoint) || (endLeaf && !endPoint)) {
+		ctx.failed = true;
+		return false;
+	}
+	if (!CutRichPageSliceText(target, startPoint, endPoint)) {
+		ctx.failed = true;
+		return false;
+	}
+	if (outTrimmed) {
+		outTrimmed->startTrimmed = startPoint
+			&& (startPoint->position > 0 || startPoint->labelOffset > 0);
+		outTrimmed->endTrimmed = (endLeaf != nullptr);
+	}
+	return true;
+}
+
+[[nodiscard]] RichPage::Block MakeRichParagraphBlock(RichPage::RichText text) {
+	auto result = RichPage::Block();
+	result.kind = RichPage::BlockKind::Paragraph;
+	result.text = std::move(text);
+	return result;
+}
+
+[[nodiscard]] RichPage::Block BuildCroppedTableBlock(
+		const RichPage::Block &origTable,
+		const LaidOutBlock &laidOutTable,
+		std::optional<RichPage::RichText> caption,
+		std::vector<SelectedRichTableCell> selected) {
+	auto minRow = std::numeric_limits<int>::max();
+	auto maxRow = -1;
+	auto minCol = std::numeric_limits<int>::max();
+	auto maxCol = 0;
+	for (const auto &entry : selected) {
+		minRow = std::min(minRow, entry.row);
+		maxRow = std::max(maxRow, entry.row);
+		minCol = std::min(minCol, entry.column);
+		maxCol = std::max(maxCol, entry.column + std::max(entry.colspan, 1));
+	}
+	const auto rowCount = maxRow - minRow + 1;
+	const auto colCount = maxCol - minCol;
+	auto result = RichPage::Block();
+	result.kind = RichPage::BlockKind::Table;
+	result.bordered = origTable.bordered;
+	result.striped = origTable.striped;
+	result.compact = origTable.compact;
+	if (caption) {
+		result.text = std::move(*caption);
+	}
+	if (rowCount <= 0 || colCount <= 0) {
+		return result;
+	}
+	auto occupied = std::vector<std::vector<bool>>(
+		rowCount,
+		std::vector<bool>(colCount, false));
+	auto origins = std::vector<std::vector<int>>(
+		rowCount,
+		std::vector<int>(colCount, -1));
+	for (auto i = 0, count = int(selected.size()); i != count; ++i) {
+		const auto r = selected[i].row - minRow;
+		const auto c = selected[i].column - minCol;
+		if (r >= 0 && r < rowCount && c >= 0 && c < colCount) {
+			origins[r][c] = i;
+		}
+	}
+	result.tableRows.reserve(rowCount);
+	for (auto r = 0; r != rowCount; ++r) {
+		auto row = RichPage::TableRow();
+		const auto origRowIndex = minRow + r;
+		const auto rowHeader = (origRowIndex >= 0
+			&& origRowIndex < int(laidOutTable.tableRows.size())
+			&& laidOutTable.tableRows[origRowIndex].header);
+		for (auto c = 0; c != colCount; ++c) {
+			if (occupied[r][c]) {
+				continue;
+			}
+			const auto index = origins[r][c];
+			if (index >= 0) {
+				auto &entry = selected[index];
+				auto cell = std::move(entry.cell);
+				const auto colspan = std::clamp(
+					entry.colspan,
+					1,
+					colCount - c);
+				const auto rowspan = std::clamp(
+					entry.rowspan,
+					1,
+					rowCount - r);
+				cell.colspan = colspan;
+				cell.rowspan = rowspan;
+				for (auto dr = 0; dr != rowspan; ++dr) {
+					for (auto dc = 0; dc != colspan; ++dc) {
+						occupied[r + dr][c + dc] = true;
+					}
+				}
+				row.cells.push_back(std::move(cell));
+			} else {
+				auto emptyCell = RichPage::TableCell();
+				emptyCell.header = rowHeader;
+				occupied[r][c] = true;
+				row.cells.push_back(std::move(emptyCell));
+			}
+		}
+		result.tableRows.push_back(std::move(row));
+	}
+	return result;
+}
+
+[[nodiscard]] bool RichPageSliceFlowBlockEmpty(
 		const RichPage::Block &block,
 		bool trimmed) {
-	if (block.kind == RichPage::BlockKind::List) {
-		return block.listItems.empty();
-	}
 	const auto flow = (block.kind == RichPage::BlockKind::Paragraph)
 		|| (block.kind == RichPage::BlockKind::Heading)
-		|| (block.kind == RichPage::BlockKind::Footer);
+		|| (block.kind == RichPage::BlockKind::Footer)
+		|| (block.kind == RichPage::BlockKind::Thinking)
+		|| (block.kind == RichPage::BlockKind::Code);
 	return flow && trimmed && block.text.text.text.isEmpty();
+}
+
+[[nodiscard]] std::vector<RichPage::Block> SliceRichPageBlocks(
+	const std::vector<RichPage::Block> &blocks,
+	int depth,
+	const RichPageSliceEndpoint *start,
+	const RichPageSliceEndpoint *end,
+	RichPageSliceContext &ctx);
+
+[[nodiscard]] int EndpointBlockIndexAt(
+		const RichPageSliceEndpoint &endpoint,
+		int depth) {
+	return (depth < int(endpoint.steps.size()))
+		? endpoint.steps[depth].blockIndex
+		: endpoint.blockIndex;
+}
+
+[[nodiscard]] const PreparedEditLeafSource *DirectLeafOfKind(
+		const RichPageSliceEndpoint *endpoint,
+		int depth,
+		PreparedEditLeafKind kind) {
+	return (endpoint
+		&& endpoint->direct
+		&& (depth == int(endpoint->steps.size()))
+		&& endpoint->trimLeaf
+		&& (endpoint->trimLeaf->kind == kind))
+		? &*endpoint->trimLeaf
+		: nullptr;
+}
+
+[[nodiscard]] ContainerSlicePosition ResolveContainerSlicePosition(
+		const RichPageSliceEndpoint *endpoint,
+		int depth) {
+	if (!endpoint) {
+		return ContainerSlicePosition::Whole;
+	}
+	if (depth < int(endpoint->steps.size())) {
+		return (endpoint->steps[depth].kind
+			== PreparedEditBlockContainerKind::BlockChildren)
+			? ContainerSlicePosition::Children
+			: ContainerSlicePosition::Whole;
+	}
+	if (endpoint->trimLeaf) {
+		if (endpoint->trimLeaf->kind == PreparedEditLeafKind::BlockText) {
+			return ContainerSlicePosition::Header;
+		} else if (endpoint->trimLeaf->kind
+			== PreparedEditLeafKind::BlockCaption) {
+			return ContainerSlicePosition::Footer;
+		}
+	}
+	return ContainerSlicePosition::Whole;
+}
+
+[[nodiscard]] std::vector<RichPage::Block> SliceRichPageTableBlock(
+		const RichPage::Block &origTable,
+		const RichPageSliceEndpoint *start,
+		const RichPageSliceEndpoint *end,
+		RichPageSliceContext &ctx) {
+	const auto sampleIndex = start
+		? start->segmentIndex
+		: end
+		? end->segmentIndex
+		: -1;
+	const auto sample = FindSegment(&ctx.segments, sampleIndex);
+	const auto laidOutTable = (sample
+		&& sample->block
+		&& sample->block->kind == PreparedBlockKind::Table)
+		? sample->block
+		: nullptr;
+	if (!laidOutTable) {
+		return { origTable };
+	}
+	const auto selectionState = PaintSelectionState{
+		.segments = &ctx.segments,
+		.selection = ctx.selection,
+	};
+	if (laidOutTable->segmentIndex >= 0
+		&& TableSegmentSelected(selectionState, laidOutTable->segmentIndex)) {
+		return { origTable };
+	}
+	auto caption = std::optional<RichPage::RichText>();
+	const auto captionIndex = laidOutTable->secondarySegmentIndex;
+	if (const auto captionSegment = FindSegment(&ctx.segments, captionIndex)) {
+		const auto captionSelection = BaseTextSelectionForSegment(
+			*captionSegment,
+			ctx.selection);
+		if (captionSelection && !captionSelection->empty()) {
+			auto text = origTable.text;
+			const auto startLeaf = (start
+				&& start->direct
+				&& start->segmentIndex == captionIndex
+				&& start->trimLeaf
+				&& start->trimLeaf->kind == PreparedEditLeafKind::BlockText)
+				? &*start->trimLeaf
+				: nullptr;
+			const auto endLeaf = (end
+				&& end->direct
+				&& end->segmentIndex == captionIndex
+				&& end->trimLeaf
+				&& end->trimLeaf->kind == PreparedEditLeafKind::BlockText)
+				? &*end->trimLeaf
+				: nullptr;
+			auto trimmed = LeafTrimResult();
+			if (!TrimSliceText(
+					ctx,
+					&text.text,
+					startLeaf,
+					endLeaf,
+					&trimmed)) {
+				return {};
+			}
+			if (!((trimmed.startTrimmed || trimmed.endTrimmed)
+				&& text.text.text.isEmpty())) {
+				caption = std::move(text);
+			}
+		}
+	}
+	const auto cellRange = ResolveSelectedTableCellRange(
+		*laidOutTable,
+		ctx.segments,
+		ctx.selection);
+	auto selected = std::vector<SelectedRichTableCell>();
+	auto singleCellTrimmed = false;
+	if (!cellRange.empty()) {
+		for (auto rowIndex = 0, rowCount = int(laidOutTable->tableRows.size());
+			rowIndex != rowCount;
+			++rowIndex) {
+			const auto &laidOutRow = laidOutTable->tableRows[rowIndex];
+			for (auto cellIndex = 0, cellCount = int(laidOutRow.cells.size());
+				cellIndex != cellCount;
+				++cellIndex) {
+				const auto &laidOutCell = laidOutRow.cells[cellIndex];
+				if (laidOutCell.segmentIndex < cellRange.fromSegment
+					|| laidOutCell.segmentIndex > cellRange.toSegment) {
+					continue;
+				}
+				auto origRow = rowIndex;
+				auto origCell = cellIndex;
+				if (laidOutCell.editLeaf
+					&& laidOutCell.editLeaf->kind
+						== PreparedEditLeafKind::TableCellText) {
+					origRow = laidOutCell.editLeaf->tableRowIndex;
+					origCell = laidOutCell.editLeaf->tableCellIndex;
+				}
+				if (origRow < 0
+					|| origRow >= int(origTable.tableRows.size())) {
+					continue;
+				}
+				const auto &sourceRow = origTable.tableRows[origRow];
+				if (origCell < 0
+					|| origCell >= int(sourceRow.cells.size())) {
+					continue;
+				}
+				auto copy = sourceRow.cells[origCell];
+				const auto startLeaf = (start
+					&& start->direct
+					&& start->segmentIndex == laidOutCell.segmentIndex
+					&& laidOutCell.editLeaf)
+					? &*laidOutCell.editLeaf
+					: nullptr;
+				const auto endLeaf = (end
+					&& end->direct
+					&& end->segmentIndex == laidOutCell.segmentIndex
+					&& laidOutCell.editLeaf)
+					? &*laidOutCell.editLeaf
+					: nullptr;
+				auto trimmed = LeafTrimResult();
+				if (!TrimSliceText(
+						ctx,
+						&copy.text.text,
+						startLeaf,
+						endLeaf,
+						&trimmed)) {
+					return {};
+				}
+				if (trimmed.startTrimmed || trimmed.endTrimmed) {
+					singleCellTrimmed = true;
+				}
+				selected.push_back({
+					.row = origRow,
+					.column = laidOutCell.column,
+					.colspan = std::max(laidOutCell.colspan, 1),
+					.rowspan = std::max(laidOutCell.rowspan, 1),
+					.cell = std::move(copy),
+				});
+			}
+		}
+	}
+	if (selected.empty()) {
+		if (caption) {
+			return { MakeRichParagraphBlock(std::move(*caption)) };
+		}
+		return {};
+	}
+	if (selected.size() == 1) {
+		auto result = std::vector<RichPage::Block>();
+		if (caption) {
+			result.push_back(MakeRichParagraphBlock(std::move(*caption)));
+		}
+		auto text = std::move(selected.front().cell.text);
+		if (!(singleCellTrimmed && text.text.text.isEmpty())) {
+			result.push_back(MakeRichParagraphBlock(std::move(text)));
+		}
+		return result;
+	}
+	return {
+		BuildCroppedTableBlock(
+			origTable,
+			*laidOutTable,
+			std::move(caption),
+			std::move(selected)),
+	};
+}
+
+[[nodiscard]] std::vector<RichPage::Block> SliceRichPageListBlock(
+		const RichPage::Block &origList,
+		int depth,
+		const RichPageSliceEndpoint *start,
+		const RichPageSliceEndpoint *end,
+		RichPageSliceContext &ctx) {
+	const auto itemCount = int(origList.listItems.size());
+	if (itemCount <= 0) {
+		return {};
+	}
+	auto firstItem = 0;
+	auto startInsideChildren = false;
+	auto startIsItemText = false;
+	if (start) {
+		if (depth < int(start->steps.size())) {
+			if (start->steps[depth].kind
+				!= PreparedEditBlockContainerKind::ListItemChildren) {
+				ctx.failed = true;
+				return {};
+			}
+			firstItem = start->steps[depth].listItemIndex;
+			startInsideChildren = true;
+		} else if (start->listItemIndex >= 0) {
+			firstItem = start->listItemIndex;
+			startIsItemText = true;
+		}
+	}
+	auto lastItem = itemCount - 1;
+	auto endInsideChildren = false;
+	auto endIsItemText = false;
+	if (end) {
+		if (depth < int(end->steps.size())) {
+			if (end->steps[depth].kind
+				!= PreparedEditBlockContainerKind::ListItemChildren) {
+				ctx.failed = true;
+				return {};
+			}
+			lastItem = end->steps[depth].listItemIndex;
+			endInsideChildren = true;
+		} else if (end->listItemIndex >= 0) {
+			lastItem = end->listItemIndex;
+			endIsItemText = true;
+		}
+	}
+	if (firstItem < 0
+		|| lastItem >= itemCount
+		|| firstItem > lastItem) {
+		ctx.failed = true;
+		return {};
+	}
+	auto hoistedPrefix = std::vector<RichPage::Block>();
+	auto keptItems = std::vector<RichPage::ListItem>();
+	keptItems.reserve(lastItem - firstItem + 1);
+	for (auto j = firstItem; j <= lastItem; ++j) {
+		const auto isStartItem = (start != nullptr) && (j == firstItem);
+		const auto isEndItem = (end != nullptr) && (j == lastItem);
+		if (!isStartItem && !isEndItem) {
+			keptItems.push_back(origList.listItems[j]);
+			continue;
+		}
+		auto item = origList.listItems[j];
+		const auto skipItemText = isStartItem && startInsideChildren;
+		auto trimmed = LeafTrimResult();
+		if (skipItemText) {
+			item.text = {};
+		} else {
+			const auto startLeaf = (isStartItem && startIsItemText)
+				? DirectLeafOfKind(
+					start,
+					depth,
+					PreparedEditLeafKind::ListItemText)
+				: nullptr;
+			const auto endLeaf = (isEndItem && endIsItemText)
+				? DirectLeafOfKind(
+					end,
+					depth,
+					PreparedEditLeafKind::ListItemText)
+				: nullptr;
+			if (!TrimSliceText(
+					ctx,
+					&item.text.text,
+					startLeaf,
+					endLeaf,
+					&trimmed)) {
+				return {};
+			}
+		}
+		if (isEndItem && endIsItemText) {
+			item.blocks.clear();
+		} else if ((isStartItem && startInsideChildren)
+			|| (isEndItem && endInsideChildren)) {
+			item.blocks = SliceRichPageBlocks(
+				origList.listItems[j].blocks,
+				depth + 1,
+				(isStartItem && startInsideChildren) ? start : nullptr,
+				(isEndItem && endInsideChildren) ? end : nullptr,
+				ctx);
+			if (ctx.failed) {
+				return {};
+			}
+		}
+		if (isStartItem
+			&& (skipItemText
+				|| (trimmed.startTrimmed && item.text.text.text.isEmpty()))) {
+			hoistedPrefix.insert(
+				hoistedPrefix.end(),
+				std::make_move_iterator(item.blocks.begin()),
+				std::make_move_iterator(item.blocks.end()));
+			continue;
+		}
+		if (isEndItem
+			&& item.blocks.empty()
+			&& item.text.text.text.isEmpty()
+			&& (trimmed.endTrimmed || endInsideChildren)) {
+			continue;
+		}
+		keptItems.push_back(std::move(item));
+	}
+	if (!keptItems.empty()) {
+		auto copy = origList;
+		copy.listItems = std::move(keptItems);
+		hoistedPrefix.push_back(std::move(copy));
+	}
+	return hoistedPrefix;
+}
+
+[[nodiscard]] std::vector<RichPage::Block> SliceRichPageContainerBlock(
+		const RichPage::Block &origBlock,
+		int depth,
+		const RichPageSliceEndpoint *start,
+		const RichPageSliceEndpoint *end,
+		RichPageSliceContext &ctx) {
+	const auto startPos = ResolveContainerSlicePosition(start, depth);
+	const auto endPos = ResolveContainerSlicePosition(end, depth);
+	if (startPos != ContainerSlicePosition::Whole
+		&& endPos != ContainerSlicePosition::Whole
+		&& int(startPos) > int(endPos)) {
+		ctx.failed = true;
+		return {};
+	}
+	auto copy = origBlock;
+	auto textTrimmed = LeafTrimResult();
+	const auto skipHeader = (startPos == ContainerSlicePosition::Children)
+		|| (startPos == ContainerSlicePosition::Footer);
+	if (skipHeader) {
+		copy.text = {};
+	} else {
+		const auto startLeaf = (startPos == ContainerSlicePosition::Header)
+			? DirectLeafOfKind(start, depth, PreparedEditLeafKind::BlockText)
+			: nullptr;
+		const auto endLeaf = (endPos == ContainerSlicePosition::Header)
+			? DirectLeafOfKind(end, depth, PreparedEditLeafKind::BlockText)
+			: nullptr;
+		if (!TrimSliceText(
+				ctx,
+				&copy.text.text,
+				startLeaf,
+				endLeaf,
+				&textTrimmed)) {
+			return {};
+		}
+	}
+	if (endPos == ContainerSlicePosition::Header
+		|| startPos == ContainerSlicePosition::Footer) {
+		copy.blocks.clear();
+	} else if (!origBlock.blocks.empty()
+		&& (startPos == ContainerSlicePosition::Children
+			|| endPos == ContainerSlicePosition::Children)) {
+		copy.blocks = SliceRichPageBlocks(
+			origBlock.blocks,
+			depth + 1,
+			(startPos == ContainerSlicePosition::Children) ? start : nullptr,
+			(endPos == ContainerSlicePosition::Children) ? end : nullptr,
+			ctx);
+		if (ctx.failed) {
+			return {};
+		}
+	}
+	if (endPos == ContainerSlicePosition::Header
+		|| endPos == ContainerSlicePosition::Children) {
+		copy.caption = {};
+	} else {
+		const auto startLeaf = (startPos == ContainerSlicePosition::Footer)
+			? DirectLeafOfKind(
+				start,
+				depth,
+				PreparedEditLeafKind::BlockCaption)
+			: nullptr;
+		const auto endLeaf = (endPos == ContainerSlicePosition::Footer)
+			? DirectLeafOfKind(
+				end,
+				depth,
+				PreparedEditLeafKind::BlockCaption)
+			: nullptr;
+		auto captionTrimmed = LeafTrimResult();
+		if (!TrimSliceText(
+				ctx,
+				&copy.caption.text,
+				startLeaf,
+				endLeaf,
+				&captionTrimmed)) {
+			return {};
+		}
+		if ((captionTrimmed.startTrimmed || captionTrimmed.endTrimmed)
+			&& copy.caption.text.text.isEmpty()
+			&& startPos == ContainerSlicePosition::Footer) {
+			copy.caption = {};
+		}
+	}
+	if (origBlock.kind == RichPage::BlockKind::Details) {
+		if (startPos == ContainerSlicePosition::Children
+			|| (textTrimmed.startTrimmed && copy.text.text.text.isEmpty())) {
+			return copy.blocks;
+		}
+		if (copy.text.text.text.isEmpty() && copy.blocks.empty()) {
+			return {};
+		}
+	} else if (origBlock.kind == RichPage::BlockKind::Quote) {
+		const auto bodyEmpty = origBlock.blocks.empty()
+			? copy.text.text.text.isEmpty()
+			: copy.blocks.empty();
+		if (bodyEmpty && copy.caption.text.text.isEmpty()) {
+			return {};
+		}
+	} else if (origBlock.kind == RichPage::BlockKind::EmbedPost) {
+		if (startPos == ContainerSlicePosition::Children
+			&& copy.blocks.empty()
+			&& copy.caption.text.text.isEmpty()) {
+			return {};
+		}
+	}
+	return { std::move(copy) };
+}
+
+[[nodiscard]] std::vector<RichPage::Block> SliceRichPageBlock(
+		const RichPage::Block &origBlock,
+		int depth,
+		const RichPageSliceEndpoint *start,
+		const RichPageSliceEndpoint *end,
+		RichPageSliceContext &ctx) {
+	if (origBlock.kind == RichPage::BlockKind::List) {
+		return SliceRichPageListBlock(origBlock, depth, start, end, ctx);
+	}
+	if (origBlock.kind == RichPage::BlockKind::Table) {
+		return SliceRichPageTableBlock(origBlock, start, end, ctx);
+	}
+	if (origBlock.kind == RichPage::BlockKind::Quote
+		|| origBlock.kind == RichPage::BlockKind::Details
+		|| origBlock.kind == RichPage::BlockKind::EmbedPost) {
+		return SliceRichPageContainerBlock(origBlock, depth, start, end, ctx);
+	}
+	auto copy = origBlock;
+	const auto startText = DirectLeafOfKind(
+		start,
+		depth,
+		PreparedEditLeafKind::BlockText);
+	const auto endText = DirectLeafOfKind(
+		end,
+		depth,
+		PreparedEditLeafKind::BlockText);
+	auto textTrimmed = LeafTrimResult();
+	if (!TrimSliceText(
+			ctx,
+			&copy.text.text,
+			startText,
+			endText,
+			&textTrimmed)) {
+		return {};
+	}
+	const auto startCaption = DirectLeafOfKind(
+		start,
+		depth,
+		PreparedEditLeafKind::BlockCaption);
+	const auto endCaption = DirectLeafOfKind(
+		end,
+		depth,
+		PreparedEditLeafKind::BlockCaption);
+	auto captionTrimmed = LeafTrimResult();
+	if (!TrimSliceText(
+			ctx,
+			&copy.caption.text,
+			startCaption,
+			endCaption,
+			&captionTrimmed)) {
+		return {};
+	}
+	const auto startSegment = start
+		? FindSegment(&ctx.segments, start->segmentIndex)
+		: nullptr;
+	const auto captionOnlyMedia = startSegment
+		&& (startSegment->parentSegmentIndex >= 0)
+		&& (depth == int(start->steps.size()))
+		&& start->trimLeaf
+		&& (start->trimLeaf->kind == PreparedEditLeafKind::BlockCaption);
+	if (captionOnlyMedia) {
+		if ((captionTrimmed.startTrimmed || captionTrimmed.endTrimmed)
+			&& copy.caption.text.text.isEmpty()) {
+			return {};
+		}
+		return { MakeRichParagraphBlock(std::move(copy.caption)) };
+	}
+	const auto endSegment = end
+		? FindSegment(&ctx.segments, end->segmentIndex)
+		: nullptr;
+	const auto mediaWithoutCaption = endSegment
+		&& endSegment->block
+		&& (depth == int(end->steps.size()))
+		&& (endSegment->index == endSegment->block->segmentIndex)
+		&& (endSegment->block->secondarySegmentIndex >= 0)
+		&& (endSegment->kind == SelectableSegmentKind::Photo
+			|| endSegment->kind == SelectableSegmentKind::Media
+			|| endSegment->kind == SelectableSegmentKind::Placeholder);
+	if (mediaWithoutCaption) {
+		copy.caption = {};
+	}
+	if (RichPageSliceFlowBlockEmpty(
+		copy,
+		textTrimmed.startTrimmed || textTrimmed.endTrimmed)) {
+		return {};
+	}
+	return { std::move(copy) };
+}
+
+[[nodiscard]] std::vector<RichPage::Block> SliceRichPageBlocks(
+		const std::vector<RichPage::Block> &blocks,
+		int depth,
+		const RichPageSliceEndpoint *start,
+		const RichPageSliceEndpoint *end,
+		RichPageSliceContext &ctx) {
+	if (blocks.empty()) {
+		return {};
+	}
+	const auto firstIdx = start ? EndpointBlockIndexAt(*start, depth) : 0;
+	const auto lastIdx = end
+		? EndpointBlockIndexAt(*end, depth)
+		: int(blocks.size()) - 1;
+	if (firstIdx < 0
+		|| lastIdx >= int(blocks.size())
+		|| firstIdx > lastIdx) {
+		ctx.failed = true;
+		return {};
+	}
+	auto result = std::vector<RichPage::Block>();
+	result.reserve(lastIdx - firstIdx + 1);
+	for (auto i = firstIdx; i <= lastIdx; ++i) {
+		const auto *blockStart = (start && (i == firstIdx)) ? start : nullptr;
+		const auto *blockEnd = (end && (i == lastIdx)) ? end : nullptr;
+		if (!blockStart && !blockEnd) {
+			result.push_back(blocks[i]);
+			continue;
+		}
+		auto sliced = SliceRichPageBlock(
+			blocks[i],
+			depth,
+			blockStart,
+			blockEnd,
+			ctx);
+		if (ctx.failed) {
+			return {};
+		}
+		result.insert(
+			result.end(),
+			std::make_move_iterator(sliced.begin()),
+			std::make_move_iterator(sliced.end()));
+	}
+	return result;
 }
 
 [[nodiscard]] bool IndexInRange(int index, int from, int till) {
@@ -817,19 +1654,9 @@ struct RichPageSliceEndpoint {
 	if (!selectionState.segments) {
 		return std::nullopt;
 	}
-	if (segment.tableSegmentIndex >= 0) {
-		const auto endpointCell = SingleTableCellSelection(
-			selectionState,
-			segment.tableSegmentIndex);
-		if (endpointCell
-			&& !endpointCell->leavesTable
-			&& (endpointCell->segment != segment.index)) {
-			return std::nullopt;
-		}
-		if ((!endpointCell || selectionState.hasStructuralSelection())
-			&& TableSegmentSelected(selectionState, segment.tableSegmentIndex)) {
-			return std::nullopt;
-		}
+	if (segment.tableSegmentIndex >= 0
+		&& TableSegmentSelected(selectionState, segment.tableSegmentIndex)) {
+		return std::nullopt;
 	}
 	if (const auto structural = StructuralTextSelectionForSegment(
 			segment,
@@ -837,6 +1664,51 @@ struct RichPageSliceEndpoint {
 		return suppressStructuralSelection ? std::nullopt : structural;
 	}
 	return BaseTextSelectionForSegment(segment, selectionState.selection);
+}
+
+[[nodiscard]] TextForMimeData CopyTextForSelectedTableCells(
+		const LaidOutBlock &block,
+		const std::vector<SelectableSegment> &segments,
+		MarkdownArticleSelection selection) {
+	const auto normalized = NormalizeSelection(selection);
+	const auto range = ResolveSelectedTableCellRange(
+		block,
+		segments,
+		normalized);
+	if (range.empty()) {
+		return TextForMimeData();
+	}
+	auto result = TextForMimeData();
+	auto anyRow = false;
+	for (const auto &row : block.tableRows) {
+		auto anyCellInRow = false;
+		for (const auto &cell : row.cells) {
+			if (cell.segmentIndex < range.fromSegment
+				|| cell.segmentIndex > range.toSegment) {
+				continue;
+			}
+			const auto segment = FindSegment(&segments, cell.segmentIndex);
+			if (!segment) {
+				continue;
+			}
+			if (!anyCellInRow) {
+				if (anyRow) {
+					result.append(u"\n"_q);
+				}
+				anyRow = true;
+				anyCellInRow = true;
+			} else {
+				result.append(u"\t"_q);
+			}
+			const auto textSelection = BaseTextSelectionForSegment(
+				*segment,
+				normalized);
+			if (textSelection && !textSelection->empty()) {
+				result.append(TextForSegment(*segment, *textSelection));
+			}
+		}
+	}
+	return result;
 }
 
 [[nodiscard]] const LaidOutBlock *FindTableBlock(
@@ -1295,57 +2167,37 @@ bool TableSegmentSelected(
 	if (!selectionState.segments || tableSegmentIndex < 0) {
 		return false;
 	}
-	if (selectionState.hasStructuralSelection()) {
-		if (const auto segment = FindSegment(
-				selectionState.segments,
-				tableSegmentIndex);
-			segment && WholeSegmentStructurallySelected(
-				*segment,
-				selectionState)) {
-			return true;
-		}
-	}
-	if (SingleTableCellSelection(selectionState, tableSegmentIndex)) {
+	const auto table = FindSegment(
+		selectionState.segments,
+		tableSegmentIndex);
+	if (!table) {
 		return false;
+	}
+	if (selectionState.hasStructuralSelection()
+		&& WholeSegmentStructurallySelected(*table, selectionState)) {
+		return true;
 	}
 	const auto normalized = NormalizeSelection(selectionState.selection);
-	if (normalized.empty()) {
+	if (normalized.empty()
+		|| !RangeSelectsWholeSegment(*table, normalized)) {
 		return false;
 	}
-	auto selectedCells = 0;
-	auto selectedCellIndex = -1;
-	for (const auto &segment : *selectionState.segments) {
-		if (segment.tableSegmentIndex != tableSegmentIndex
-			|| segment.index == tableSegmentIndex) {
-			continue;
-		}
-		const auto textSelection = BaseTextSelectionForSegment(
-			segment,
-			normalized);
-		if (!textSelection || textSelection->empty()) {
-			continue;
-		}
-		if (++selectedCells == 1) {
-			selectedCellIndex = segment.index;
-		} else {
-			return true;
-		}
-	}
-	const auto table = FindSegment(selectionState.segments, tableSegmentIndex);
-	if (!table || !RangeSelectsWholeSegment(*table, normalized)) {
+	const auto captionSegment = table->block
+		? table->block->secondarySegmentIndex
+		: -1;
+	if (captionSegment >= 0
+		&& normalized.from.segment == captionSegment
+		&& normalized.from.offset > 0) {
 		return false;
 	}
-	if (selectedCells != 1) {
-		return true;
-	}
-	if (normalized.from.segment == tableSegmentIndex
-		|| normalized.to.segment == tableSegmentIndex) {
-		return true;
-	}
-	const auto lower = std::min(tableSegmentIndex, selectedCellIndex);
-	const auto upper = std::max(tableSegmentIndex, selectedCellIndex);
-	return (normalized.from.segment < lower)
-		&& (normalized.to.segment > upper);
+	const auto lastCellSegment = LastTableCellSegmentIndex(
+		selectionState.segments,
+		tableSegmentIndex);
+	const auto spansWholeTable = (normalized.from.segment < tableSegmentIndex)
+		&& (normalized.to.segment > lastCellSegment);
+	const auto onlyTableSegment = (normalized.to.segment == tableSegmentIndex)
+		|| (lastCellSegment == tableSegmentIndex);
+	return spansWholeTable || onlyTableSegment;
 }
 
 bool StructuralBlockSelected(
@@ -1576,27 +2428,59 @@ TextForMimeData TextForSelectedSegments(
 	auto pieces = std::vector<TextForMimeData>();
 	for (const auto &segment : segments) {
 		if (segment.isTextLeaf()) {
-			if (segment.parentSegmentIndex >= 0
-				&& WholeSegmentSelected(
-					selectionState,
-					segment.parentSegmentIndex)) {
-				continue;
+			if (segment.tableSegmentIndex >= 0) {
+				const auto owner = FindSegment(
+					&segments,
+					segment.tableSegmentIndex);
+				if (owner && owner->kind == SelectableSegmentKind::Table) {
+					continue;
+				}
 			}
-			if (const auto textSelection = TextSelectionForSegment(
-					segment,
-					selectionState);
-				textSelection && !textSelection->empty()) {
-				if (auto text = TextForSegment(segment, *textSelection);
-					!text.empty()) {
+			if (segment.parentSegmentIndex >= 0) {
+				const auto parent = FindSegment(
+					&segments,
+					segment.parentSegmentIndex);
+				if (parent
+					&& parent->kind == SelectableSegmentKind::Table
+					&& WholeSegmentSelected(*parent, selectionState)) {
+					continue;
+				}
+			}
+			const auto textSelection = TextSelectionForSegment(
+				segment,
+				selectionState);
+			if (textSelection && !textSelection->empty()) {
+				auto text = TextForSegment(segment, *textSelection);
+				if (!text.empty()) {
 					pieces.push_back(std::move(text));
 				}
+			}
+			continue;
+		}
+		if (segment.kind == SelectableSegmentKind::Table
+			&& segment.block
+			&& !WholeSegmentSelected(segment, selectionState)) {
+			auto text = CopyTextForSelectedTableCells(
+				*segment.block,
+				segments,
+				selection);
+			if (!text.empty()) {
+				pieces.push_back(std::move(text));
 			}
 			continue;
 		}
 		if (!WholeSegmentSelected(segment, selectionState)) {
 			continue;
 		}
-		if (auto text = TextForSegment(segment); !text.empty()) {
+		const auto separateCaption = segment.block
+			&& (segment.block->secondarySegmentIndex >= 0)
+			&& (segment.kind == SelectableSegmentKind::Photo
+				|| segment.kind == SelectableSegmentKind::Media
+				|| segment.kind == SelectableSegmentKind::Placeholder);
+		auto text = separateCaption
+			? CopyTextForMediaLabel(segment)
+			: TextForSegment(segment);
+		if (!text.empty()) {
 			pieces.push_back(std::move(text));
 		}
 	}
@@ -1623,135 +2507,53 @@ std::vector<RichPage::Block> RichPageBlocksForSelectedSegments(
 			const PreparedEditLeafSource &source,
 			MarkdownArticleSelectionPosition position,
 			MarkdownArticleTextEdge edge)> pointForDisplay) {
-	// Each endpoint maps to a top-level page block index through the
-	// edit-source paths of the nearest contributing segment inside the
-	// selection, skipping empty-edge nodes and coarsely falling back
-	// past unresolvable segments; only directly addressable low-nesting
-	// text leaves get edge-trimmed.
 	selection = NormalizeSelection(selection);
 	if (selection.empty() || page.blocks.empty()) {
 		return {};
 	}
 	auto start = std::optional<RichPageSliceEndpoint>();
-	auto startSegment = -1;
 	for (auto i = selection.from.segment; i <= selection.to.segment; ++i) {
 		const auto segment = FindSegment(&segments, i);
 		if (!segment || !SegmentContributesToSelection(*segment, selection)) {
 			continue;
 		}
-		if (auto resolved = ResolveRichPageSliceEndpoint(page, *segment)) {
-			start = std::move(resolved);
-			startSegment = i;
-			break;
+		auto resolved = ResolveRichPageSliceEndpoint(page, *segment);
+		if (!resolved) {
+			return {};
 		}
+		resolved->direct = (i == selection.from.segment);
+		start = std::move(resolved);
+		break;
 	}
 	auto end = std::optional<RichPageSliceEndpoint>();
-	auto endSegment = -1;
 	for (auto i = selection.to.segment; i >= selection.from.segment; --i) {
 		const auto segment = FindSegment(&segments, i);
 		if (!segment || !SegmentContributesToSelection(*segment, selection)) {
 			continue;
 		}
-		if (auto resolved = ResolveRichPageSliceEndpoint(page, *segment)) {
-			end = std::move(resolved);
-			endSegment = i;
-			break;
+		auto resolved = ResolveRichPageSliceEndpoint(page, *segment);
+		if (!resolved) {
+			return {};
 		}
+		resolved->direct = (i == selection.to.segment);
+		end = std::move(resolved);
+		break;
 	}
 	if (!start || !end) {
 		return {};
 	}
-	const auto startDirect = (startSegment == selection.from.segment);
-	const auto endDirect = (endSegment == selection.to.segment);
-	const auto firstTop = start->top;
-	const auto lastTop = end->top;
-	if (firstTop > lastTop) {
-		return {};
-	}
-	auto result = std::vector<RichPage::Block>(
-		page.blocks.begin() + firstTop,
-		page.blocks.begin() + lastTop + 1);
-	const auto startTarget = (startDirect && start->trimLeaf)
-		? RichPageSliceTrimTarget(&result.front(), *start->trimLeaf)
-		: nullptr;
-	const auto endTarget = (endDirect && end->trimLeaf)
-		? RichPageSliceTrimTarget(&result.back(), *end->trimLeaf)
-		: nullptr;
-	const auto pointFor = [&](
-			const PreparedEditLeafSource &source,
-			MarkdownArticleSelectionPosition position,
-			MarkdownArticleTextEdge edge) {
-		const auto segment = FindSegment(&segments, position.segment);
-		position.offset = std::clamp(
-			position.offset,
-			0,
-			SegmentLength(*segment));
-		return pointForDisplay
-			? pointForDisplay(source, position, edge)
-			: std::make_optional(MarkdownArticleLeafPoint{
-				.leaf = source,
-				.position = position.offset,
-			});
+	auto ctx = RichPageSliceContext{
+		.segments = segments,
+		.selection = selection,
+		.pointForDisplay = pointForDisplay,
 	};
-	const auto startPoint = startTarget
-		? pointFor(
-			*start->trimLeaf,
-			selection.from,
-			MarkdownArticleTextEdge::Start)
-		: std::nullopt;
-	const auto endPoint = endTarget
-		? pointFor(
-			*end->trimLeaf,
-			selection.to,
-			MarkdownArticleTextEdge::End)
-		: std::nullopt;
-	if ((startTarget && !startPoint) || (endTarget && !endPoint)) {
-		return {};
-	} else if (startTarget && startTarget == endTarget) {
-		if (!CutRichPageSliceText(startTarget, startPoint, endPoint)) {
-			return {};
-		}
-	} else if ((startTarget
-			&& !CutRichPageSliceText(startTarget, startPoint, std::nullopt))
-		|| (endTarget
-			&& !CutRichPageSliceText(endTarget, std::nullopt, endPoint))) {
-		return {};
-	}
-	const auto startTrimmed = startPoint
-		&& (startPoint->position > 0 || startPoint->labelOffset > 0);
-	const auto trimListStart = startDirect
-		&& (start->listItem >= 0)
-		&& (result.front().kind == RichPage::BlockKind::List)
-		&& (start->listItem < int(result.front().listItems.size()));
-	const auto trimListEnd = endDirect
-		&& (end->listItem >= 0)
-		&& (result.back().kind == RichPage::BlockKind::List)
-		&& (end->listItem < int(result.back().listItems.size()));
-	if (trimListStart && trimListEnd && firstTop == lastTop) {
-		if (start->listItem <= end->listItem) {
-			auto &items = result.front().listItems;
-			items.erase(items.begin() + end->listItem + 1, items.end());
-			items.erase(items.begin(), items.begin() + start->listItem);
-		}
-	} else {
-		if (trimListStart) {
-			auto &items = result.front().listItems;
-			items.erase(items.begin(), items.begin() + start->listItem);
-		}
-		if (trimListEnd) {
-			auto &items = result.back().listItems;
-			items.erase(items.begin() + end->listItem + 1, items.end());
-		}
-	}
-	if (!result.empty()
-		&& RichPageSliceEdgeEmpty(result.front(), startTrimmed)) {
-		result.erase(result.begin());
-	}
-	if (!result.empty()
-		&& RichPageSliceEdgeEmpty(result.back(), endTarget != nullptr)) {
-		result.pop_back();
-	}
-	return result;
+	auto result = SliceRichPageBlocks(
+		page.blocks,
+		0,
+		&*start,
+		&*end,
+		ctx);
+	return ctx.failed ? std::vector<RichPage::Block>() : result;
 }
 
 } // namespace Iv::Markdown

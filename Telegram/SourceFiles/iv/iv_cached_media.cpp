@@ -398,6 +398,8 @@ void CachedPagePhotoRuntime::releaseHeavyData() {
 		return tr::lng_media_selected_photo(tr::now, lt_count, photos);
 	} else if (videos && !photos) {
 		return tr::lng_media_selected_video(tr::now, lt_count, videos);
+	} else if (photos && videos) {
+		return tr::lng_in_dlg_album(tr::now);
 	}
 	return QString();
 }
