@@ -353,18 +353,28 @@ MainWidget::MainWidget(
 		const auto peer = forum->peer();
 		request->check(Shortcuts::Command::NewBotThread)
 		&& request->handle([=] {
-			const auto atRoot = _mainSection
-				? (chat && chat->peer() == peer && !chat->id().repliesRootId)
-				: (_history->peer() == peer);
-			if (!atRoot) {
+			const auto atRoot = [=] {
+				if (!_mainSection) {
+					return _history->peer() == peer;
+				}
+				const auto current = dynamic_cast<HistoryView::ChatWidget*>(
+					_mainSection.data());
+				return current
+					&& current->peer() == peer
+					&& !current->id().repliesRootId;
+			};
+			if (!atRoot()) {
 				_controller->showPeerHistory(peer, {
 					SectionShow::Way::ClearStack,
 					anim::type::instant,
 				});
+				if (_controller->isLayerShown() || !atRoot()) {
+					return true;
+				}
 			}
-			if (_mainSection && _mainSection->activeChat().key.peer() == peer) {
+			if (_mainSection) {
 				_mainSection->setInnerFocus();
-			} else if (_history->peer() == peer) {
+			} else {
 				_history->setInnerFocus();
 			}
 			return true;
