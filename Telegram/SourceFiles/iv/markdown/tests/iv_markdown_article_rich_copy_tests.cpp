@@ -1351,14 +1351,15 @@ struct TableRichFixture {
 	return nullptr;
 }
 
-void SetMapCopyText(
+void SetBlockCopyText(
 		std::vector<LaidOutBlock> *blocks,
+		PreparedBlockKind kind,
 		const QString &copyText) {
 	for (auto &block : *blocks) {
-		if (block.kind == PreparedBlockKind::Map) {
+		if (block.kind == kind) {
 			block.copyText = copyText;
 		}
-		SetMapCopyText(&block.children, copyText);
+		SetBlockCopyText(&block.children, kind, copyText);
 	}
 }
 
@@ -1616,7 +1617,7 @@ void SetMapCopyText(
 		const auto page = MakePage({ std::move(list) });
 		if (auto run = LayoutFresh(expect, u"nested map"_q, page, 400)) {
 			const auto mapLabel = u"https://maps.google.com/?q=37.7749,-122.4194"_q;
-			SetMapCopyText(&run->blocks, mapLabel);
+			SetBlockCopyText(&run->blocks, PreparedBlockKind::Map, mapLabel);
 			auto segments = std::vector<SelectableSegment>();
 			CollectSelectableSegments(&run->blocks, &segments);
 			if (expect.number(u"map segments"_q, int(segments.size()), 3)) {
@@ -1689,6 +1690,140 @@ void SetMapCopyText(
 					TextForSegment(segments[1]),
 					mapLabel + u"\nBay bridge"_q,
 					{ EntityInText(EntityType::Bold, mapLabel.size() + 5, 6) },
+					{});
+			}
+		}
+	}
+	{
+		auto album = RichPage::Block();
+		album.kind = Kind::GroupedMedia;
+		album.mediaItems.push_back({
+			.kind = Kind::Photo,
+			.photoId = 51,
+			.width = 160,
+			.height = 120,
+		});
+		album.mediaItems.push_back({
+			.kind = Kind::Video,
+			.documentId = 52,
+			.width = 160,
+			.height = 120,
+		});
+		album.caption.text = {
+			.text = u"Trip memories"_q,
+			.entities = { EntityInText(EntityType::Bold, 5, 8) },
+		};
+		auto list = RichPage::Block();
+		list.kind = Kind::List;
+		list.listItems.push_back({
+			.text = { .text = tr::marked(u"Item"_q) },
+			.blocks = { std::move(album) },
+		});
+		const auto page = MakePage({ std::move(list) });
+		if (auto run = LayoutFresh(expect, u"mixed album"_q, page, 400)) {
+			const auto albumLabel = u"Album"_q;
+			SetBlockCopyText(
+				&run->blocks,
+				PreparedBlockKind::GroupedMedia,
+				albumLabel);
+			auto segments = std::vector<SelectableSegment>();
+			CollectSelectableSegments(&run->blocks, &segments);
+			if (expect.number(u"album segments"_q, int(segments.size()), 3)) {
+				expect.number(
+					u"album caption parent"_q,
+					segments[2].parentSegmentIndex,
+					1);
+				const auto captionOnly = MarkdownArticleSelection{
+					{ 2, 5 },
+					{ 2, 13 },
+				};
+				expect.copy(
+					u"album caption only plain"_q,
+					TextForSelectedSegments(segments, captionOnly, nullptr),
+					u"memories"_q,
+					{ EntityInText(EntityType::Bold, 0, 8) },
+					{});
+				ExpectBlocks(
+					expect,
+					u"album caption only rich"_q,
+					slicePrepared(*run, segments, captionOnly),
+					{ {
+						.kind = Kind::Paragraph,
+						.text = u"memories"_q,
+						.entities = { EntityInText(EntityType::Bold, 0, 8) },
+					} });
+				const auto checkAlbum = [&](
+						const QString &name,
+						MarkdownArticleSelection selection,
+						const QString &expectedPlain,
+						const EntitiesInText &expectedEntities,
+						const QString &expectedCaption) {
+					expect.copy(
+						name + u" plain"_q,
+						TextForSelectedSegments(segments, selection, nullptr),
+						expectedPlain,
+						expectedEntities,
+						{});
+					const auto rich = slicePrepared(*run, segments, selection);
+					if (expect.number(
+							name + u" blocks"_q,
+							int(rich.size()),
+							1)) {
+						expect.number(
+							name + u" kind"_q,
+							int(rich[0].kind),
+							int(Kind::GroupedMedia));
+						expect.number(
+							name + u" items"_q,
+							int(rich[0].mediaItems.size()),
+							2);
+						expect.text(
+							name + u" caption"_q,
+							rich[0].caption.text.text,
+							expectedCaption);
+					}
+				};
+				checkAlbum(
+					u"album zero caption forward"_q,
+					{ { 1, 0 }, { 2, 0 } },
+					albumLabel,
+					{},
+					QString());
+				checkAlbum(
+					u"album zero caption reversed"_q,
+					{ { 2, 0 }, { 1, 0 } },
+					albumLabel,
+					{},
+					QString());
+				checkAlbum(
+					u"album media only"_q,
+					{ { 1, 0 }, { 1, 1 } },
+					albumLabel,
+					{},
+					QString());
+				checkAlbum(
+					u"album partial forward"_q,
+					{ { 1, 0 }, { 2, 4 } },
+					albumLabel + u"\nTrip"_q,
+					{},
+					u"Trip"_q);
+				checkAlbum(
+					u"album partial reversed"_q,
+					{ { 2, 4 }, { 1, 0 } },
+					albumLabel + u"\nTrip"_q,
+					{},
+					u"Trip"_q);
+				checkAlbum(
+					u"album full caption"_q,
+					{ { 1, 0 }, { 2, 13 } },
+					albumLabel + u"\nTrip memories"_q,
+					{ EntityInText(EntityType::Bold, albumLabel.size() + 6, 8) },
+					u"Trip memories"_q);
+				expect.copy(
+					u"album context copy"_q,
+					TextForSegment(segments[1]),
+					albumLabel + u"\nTrip memories"_q,
+					{ EntityInText(EntityType::Bold, albumLabel.size() + 6, 8) },
 					{});
 			}
 		}
